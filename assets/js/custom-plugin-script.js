@@ -1105,9 +1105,13 @@ function submitSinglePostCreateForm() {
   if (!createButton) return;
 
   if (window.ImproveSEOLoading && ImproveSEOLoading.show) {
+    var iseoV3Draft = window.iseoContentV3 && window.iseoContentV3.active === "1";
     ImproveSEOLoading.show({
-      title: "Publishing your post...",
-      message: "Creating your project and publishing the post. This only takes a moment.",
+      // RO9: under Content v3 the post is saved as a draft and opens in the editor.
+      title: iseoV3Draft ? "Saving your draft..." : "Publishing your post...",
+      message: iseoV3Draft
+        ? "Creating your project and saving the post as a draft. It opens in the editor in a moment."
+        : "Creating your project and publishing the post. This only takes a moment.",
     });
   }
 

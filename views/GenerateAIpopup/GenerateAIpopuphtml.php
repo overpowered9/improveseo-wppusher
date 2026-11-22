@@ -745,6 +745,9 @@ global $ai_modal_type;
                     <!-- <form class="improve-seo-form-global"> -->
                     <input type="hidden" name="step_value" id="step_value" value="1">
                     <?php
+                    // Task 1 (23 Nov 2026): the single wizard follows "Single wizard: input fields" while
+                    // Content v3 is active. Every change below is behind this flag, so v2 is unchanged.
+                    $iseo_v3_on = function_exists( 'improveseo_content_v3_active' ) && improveseo_content_v3_active();
                     // Pre-fill seed keyword when arriving from the onboarding wizard
                     $prefill_keyword = '';
                     if ( isset( $_GET['from'] ) && $_GET['from'] === 'onboarding' ) {
@@ -821,9 +824,9 @@ global $ai_modal_type;
                             </span>
                         </label>
                         <select class="form-control" id="iseo_v3_target_town" name="iseo_v3_target_town" style="max-width:100% !important;">
-                            <option value=""<?php selected( count( $iseo_v3_towns ) !== 1 ); ?>><?php esc_html_e( '— Choose the town this post is about —', 'improveseo' ); ?></option>
+                            <option value="" selected><?php esc_html_e( '— Choose the town this post is about —', 'improveseo' ); ?></option>
                             <?php foreach ( $iseo_v3_towns as $iseo_v3_i => $iseo_v3_town ) : ?>
-                                <option value="<?php echo esc_attr( $iseo_v3_town ); ?>"<?php selected( 1 === count( $iseo_v3_towns ) && 0 === $iseo_v3_i ); ?>><?php echo esc_html( $iseo_v3_town ); ?></option>
+                                <option value="<?php echo esc_attr( $iseo_v3_town ); ?>"><?php echo esc_html( $iseo_v3_town ); ?></option>
                             <?php endforeach; ?>
                             <option value="__new"><?php esc_html_e( 'A new town…', 'improveseo' ); ?></option>
                             <option value="__none"><?php esc_html_e( 'Not about a specific location', 'improveseo' ); ?></option>
@@ -831,6 +834,54 @@ global $ai_modal_type;
                         <input type="text" class="form-control" id="iseo_v3_new_town" maxlength="120" placeholder="<?php esc_attr_e( 'Town, ST (for example Española, NM)', 'improveseo' ); ?>" style="display:none;margin-top:6px;">
                         <span id="error_iseo_v3_target_town" style="color: red;"></span>
                         <div id="iseo_v3_town_check" class="iseo-v3-town-check" style="display:none;font-size:12px;color:#92400e;margin-top:4px;" aria-live="polite"></div>
+                    </div>
+                    <?php endif; ?>
+                    <?php if ( $iseo_v3_on ) : ?>
+                    <?php
+                    // FD1: Language, on step 1 (it decides the market of the search data lookup and the
+                    // research). Default: the site's WordPress language, else English (US).
+                    $iseo_v3_lang = improveseo_v3_default_language();
+                    ?>
+                    <div class="seo-form-field" id="iseo_v3_language_wrap">
+                        <label for="language"><?php esc_html_e( 'Language', 'improveseo' ); ?></label>
+                        <select class="form-control" name="content_lang" id="language" style="max-width:100% !important;">
+                            <option value="US English" <?php selected( $iseo_v3_lang, 'US English' ); ?>><?php esc_html_e( 'English (US)', 'improveseo' ); ?></option>
+                            <option value="UK English" <?php selected( $iseo_v3_lang, 'UK English' ); ?>><?php esc_html_e( 'English (UK)', 'improveseo' ); ?></option>
+                            <option value="German" <?php selected( $iseo_v3_lang, 'German' ); ?>><?php esc_html_e( 'German', 'improveseo' ); ?></option>
+                        </select>
+                    </div>
+                    <?php
+                    // FD2: "Writing for": the niche (read-only, from Business details) and the ideal
+                    // client beside it (editable for this post; a change is offered for saving on Next).
+                    $iseo_v3_niche_row = function_exists( 'improveseo_business_niche_row' ) ? improveseo_business_niche_row() : null;
+                    $iseo_v3_ideal     = trim( (string) get_option( 'improveseo_business_ideal_client', '' ) );
+                    ?>
+                    <div class="seo-form-field iseo-v3-writing-for" id="iseo_v3_writing_for">
+                        <span class="data-label" style="display:block;font-weight:600;margin-bottom:4px;"><?php esc_html_e( 'Writing for', 'improveseo' ); ?></span>
+                        <p style="margin:0 0 6px;font-size:13px;">
+                            <?php esc_html_e( 'Niche:', 'improveseo' ); ?>
+                            <strong id="iseo_v3_niche_label"><?php echo $iseo_v3_niche_row ? esc_html( $iseo_v3_niche_row['label'] ) : esc_html__( 'Not set yet (Settings → Business details)', 'improveseo' ); ?></strong>
+                        </p>
+                        <label for="iseo_v3_ideal_client" style="font-size:13px;"><?php esc_html_e( 'Ideal client', 'improveseo' ); ?></label>
+                        <input type="text" class="form-control" id="iseo_v3_ideal_client" name="iseo_v3_ideal_client" maxlength="300"
+                            value="<?php echo esc_attr( $iseo_v3_ideal ); ?>" data-saved="<?php echo esc_attr( $iseo_v3_ideal ); ?>"
+                            placeholder="<?php esc_attr_e( 'Who the business wants to reach, e.g. homeowners in older houses', 'improveseo' ); ?>">
+                    </div>
+                    <?php
+                    // FD4: Service to feature, optional: a saved service or a new one.
+                    $iseo_v3_services = improveseo_business_services();
+                    ?>
+                    <div class="seo-form-field" id="iseo_v3_service_wrap">
+                        <label for="iseo_v3_service"><?php esc_html_e( 'Service to feature (optional)', 'improveseo' ); ?></label>
+                        <select class="form-control" id="iseo_v3_service" name="iseo_v3_service" style="max-width:100% !important;">
+                            <option value=""><?php esc_html_e( '— None —', 'improveseo' ); ?></option>
+                            <?php foreach ( $iseo_v3_services as $iseo_v3_svc ) : ?>
+                                <option value="<?php echo esc_attr( $iseo_v3_svc ); ?>"><?php echo esc_html( $iseo_v3_svc ); ?></option>
+                            <?php endforeach; ?>
+                            <option value="__new"><?php esc_html_e( 'A new service…', 'improveseo' ); ?></option>
+                        </select>
+                        <input type="text" class="form-control" id="iseo_v3_new_service" maxlength="200" style="display:none;margin-top:6px;"
+                            placeholder="<?php esc_attr_e( 'Service name, and a few words on what it includes', 'improveseo' ); ?>">
                     </div>
                     <?php endif; ?>
                     <?php
@@ -867,7 +918,7 @@ global $ai_modal_type;
                         }
                     }
                     ?>
-                    <div class="seo-form-field">
+                    <div class="seo-form-field"<?php echo $iseo_v3_on ? ' style="display:none;" data-iseo-v3-hidden="niche"' : ''; ?>>
                         <label class="data-label" for="niche_select">Business niche
                             <span class="iseo-info-tip" tabindex="0" role="button" aria-label="What is a business niche?">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
@@ -919,6 +970,10 @@ global $ai_modal_type;
                         <input type="text" class="form-control" placeholder="e.g. Wedding photography, solar installation, boat rentals"
                             id="niche_other" name="niche_other">
                     </div>
+                    <?php if ( $iseo_v3_on ) : ?>
+                    <?php // FD5: "Select Title Type" is removed: one title box. The scripts still read #seed_select (Smart Title). ?>
+                    <select id="seed_select" name="seed_options" style="display:none;" aria-hidden="true"><option value="seed_option2" selected>Smart Title</option></select>
+                    <?php else : ?>
                     <div class="seo-form-field">
                         <div class="title-tune">
                             <div class="title">
@@ -973,6 +1028,7 @@ global $ai_modal_type;
                             </div>
                         </div>
                     </div>
+                    <?php endif; // v3: title type gone; tone is on step 2 ?>
                     <div style="clear: both"> </div>
                     
                     <div style="clear: both"> </div>
@@ -991,7 +1047,7 @@ global $ai_modal_type;
                     // `.wp-core-ui select` 25rem cap. Without it this field would render narrower
                     // than the Step 1 fields above it.
                     ?>
-                    <div class="seo-form-field">
+                    <div class="seo-form-field"<?php echo $iseo_v3_on ? ' style="display:none;" data-iseo-v3-hidden="post_size"' : ''; ?>>
                         <label for="post_size">Post Size
                             <span class="iseo-info-tip" tabindex="0" role="button" aria-label="How long should my post be?">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
@@ -1067,6 +1123,49 @@ global $ai_modal_type;
                             </div>
                         </div>
                     </div>
+                    <?php if ( $iseo_v3_on ) : ?>
+                    <?php
+                    // RO4: shown when an approved title is edited (anything other than its number).
+                    ?>
+                    <p id="iseo_v3_reruns_line" class="iseo-v3-reruns-line" style="display:none;font-size:12px;color:#92400e;margin:6px 0 0;" aria-live="polite"><?php esc_html_e( 'Changing the approved title reruns research', 'improveseo' ); ?></p>
+                    <?php
+                    // RO3, FD6, FD7, FD8: Approve title runs the title check, research and the Planner
+                    // right here on step 1, then shows the post size (the Planner's suggestion and its
+                    // one-line reason; sizes too small for the title greyed out, with a one-click fix),
+                    // the article type line and, when flagged, the regulated line. Filled by
+                    // assets/js/content-v3-wizard.js.
+                    ?>
+                    <div id="iseo_v3_plan" class="iseo-v3-plan" style="display:none;margin:16px 0 0;">
+                        <div class="seo-form-field">
+                            <label for="iseo_v3_post_size"><?php esc_html_e( 'Post size', 'improveseo' ); ?></label>
+                            <select class="form-control" id="iseo_v3_post_size" name="iseo_v3_post_size" style="max-width:100% !important;">
+                                <option value="small"><?php esc_html_e( 'Small (600 to 1,200 words)', 'improveseo' ); ?></option>
+                                <option value="medium"><?php esc_html_e( 'Medium (1,200 to 2,400 words)', 'improveseo' ); ?></option>
+                                <option value="large"><?php esc_html_e( 'Large (2,400 to 3,600 words)', 'improveseo' ); ?></option>
+                            </select>
+                            <span id="iseo_v3_size_reason" class="iseo-prefill-hint" style="font-size:12px;color:#4b5563;display:block;margin-top:4px;"></span>
+                            <span id="iseo_v3_size_fix" style="font-size:12px;color:#4b5563;display:none;margin-top:4px;"></span>
+                        </div>
+                        <p id="iseo_v3_type_line" class="seo-form-field" style="margin:0 0 8px;font-size:14px;">
+                            <?php esc_html_e( 'Article type:', 'improveseo' ); ?> <strong id="iseo_v3_type_label"></strong>
+                            &middot; <a href="#" id="iseo_v3_type_change"><?php esc_html_e( 'change', 'improveseo' ); ?></a>
+                        </p>
+                        <select class="form-control" id="iseo_v3_article_type" name="iseo_v3_article_type" style="display:none;max-width:100% !important;margin-bottom:8px;" aria-label="<?php esc_attr_e( 'Article type', 'improveseo' ); ?>">
+                            <option value="cost"><?php esc_html_e( 'Cost guide', 'improveseo' ); ?></option>
+                            <option value="decision"><?php esc_html_e( 'Decision guide', 'improveseo' ); ?></option>
+                            <option value="question"><?php esc_html_e( 'Question guide', 'improveseo' ); ?></option>
+                            <option value="topic"><?php esc_html_e( 'Topic guide', 'improveseo' ); ?></option>
+                        </select>
+                        <div id="iseo_v3_regulated" class="seo-form-field" style="display:none;">
+                            <input type="hidden" name="iseo_v3_regulated_shown" id="iseo_v3_regulated_shown" value="0">
+                            <p id="iseo_v3_regulated_text" style="margin:0 0 6px;"></p>
+                            <label style="margin-right:16px;"><input type="radio" name="iseo_v3_regulated_choice" value="keep" checked> <?php esc_html_e( 'Keep', 'improveseo' ); ?></label>
+                            <label><input type="radio" name="iseo_v3_regulated_choice" value="off"> <?php esc_html_e( 'Turn off', 'improveseo' ); ?></label>
+                        </div>
+                        <p id="iseo_v3_plan_note" style="font-size:12px;color:#6b7280;display:none;"></p>
+                    </div>
+                    <input type="hidden" name="featured_service" id="iseo_v3_featured_service" value="">
+                    <?php endif; ?>
 
 
                 </div>
@@ -1075,39 +1174,19 @@ global $ai_modal_type;
 
                 <!-- option 2 -->
                 <div class="data">
+                    <?php if ( $iseo_v3_on ) : ?>
                     <?php
-                    // Content v3, W7/W8: the plan from Approve title (article type, size with its reason and
-                    // minimum, owner questions, the regulated line). Hidden until the plan arrives; filled by
-                    // assets/js/content-v3-wizard.js. Rendered only while v3 is active.
-                    if ( function_exists( 'improveseo_content_v3_active' ) && improveseo_content_v3_active() ) :
-                        ?>
-                    <div id="iseo_v3_plan" class="iseo-v3-plan" style="display:none;margin-bottom:16px;">
-                        <div class="seo-form-field">
-                            <label for="iseo_v3_article_type"><?php esc_html_e( 'Article type', 'improveseo' ); ?></label>
-                            <select class="form-control" id="iseo_v3_article_type" name="iseo_v3_article_type" style="max-width:100% !important;">
-                                <option value="cost"><?php esc_html_e( 'Cost guide: what it costs and why', 'improveseo' ); ?></option>
-                                <option value="decision"><?php esc_html_e( 'Decision guide: helps the reader choose', 'improveseo' ); ?></option>
-                                <option value="question"><?php esc_html_e( 'Answer: answers one question in full', 'improveseo' ); ?></option>
-                                <option value="topic"><?php esc_html_e( 'Topic guide: explains the subject', 'improveseo' ); ?></option>
-                            </select>
-                        </div>
-                        <div class="seo-form-field">
-                            <label for="iseo_v3_post_size"><?php esc_html_e( 'Post size', 'improveseo' ); ?></label>
-                            <select class="form-control" id="iseo_v3_post_size" name="iseo_v3_post_size" style="max-width:100% !important;">
-                                <option value="small"><?php esc_html_e( 'Small (600 to 1200 words)', 'improveseo' ); ?></option>
-                                <option value="medium"><?php esc_html_e( 'Medium (1200 to 2400 words)', 'improveseo' ); ?></option>
-                                <option value="large"><?php esc_html_e( 'Large (2400 to 3600 words)', 'improveseo' ); ?></option>
-                            </select>
-                            <span id="iseo_v3_size_reason" class="iseo-prefill-hint" style="font-size:12px;color:#4b5563;display:block;margin-top:4px;"></span>
-                        </div>
-                        <div id="iseo_v3_owner_questions"></div>
-                        <div id="iseo_v3_regulated" class="seo-form-field" style="display:none;">
-                            <input type="hidden" name="iseo_v3_regulated_shown" id="iseo_v3_regulated_shown" value="0">
-                            <p id="iseo_v3_regulated_text" style="margin:0 0 6px;"></p>
-                            <label style="margin-right:16px;"><input type="radio" name="iseo_v3_regulated_choice" value="keep" checked> <?php esc_html_e( 'Keep', 'improveseo' ); ?></label>
-                            <label><input type="radio" name="iseo_v3_regulated_choice" value="off"> <?php esc_html_e( 'Turn off', 'improveseo' ); ?></label>
-                        </div>
-                        <p id="iseo_v3_plan_note" style="font-size:12px;color:#6b7280;display:none;"></p>
+                    // Step 2 (v3), "About this post": the Planner's questions for this post (optional, not
+                    // saved; filled by assets/js/content-v3-wizard.js), then the tone (FD9: exactly seven).
+                    ?>
+                    <div id="iseo_v3_owner_questions"></div>
+                    <div class="seo-form-field" id="iseo_v3_tone_wrap">
+                        <label for="cotnt_type"><?php esc_html_e( 'Tone of voice', 'improveseo' ); ?></label>
+                        <select name="content_type" id="cotnt_type" class="form-control" style="max-width:100% !important;">
+                            <?php foreach ( improveseo_v3_tone_labels() as $iseo_v3_tone_key => $iseo_v3_tone_label ) : ?>
+                                <option value="<?php echo esc_attr( $iseo_v3_tone_key ); ?>" <?php selected( $iseo_v3_tone_key, 'professional' ); ?>><?php echo esc_html( $iseo_v3_tone_label ); ?></option>
+                            <?php endforeach; ?>
+                        </select>
                     </div>
                     <?php endif; ?>
                     <?php
@@ -1164,6 +1243,7 @@ global $ai_modal_type;
                             </div>
                         </div>
 
+                        <?php if ( ! $iseo_v3_on ) : // v3: Language is on step 1 (FD1). ?>
                         <div class="step-opton-col">
                             <div class="seo-form-field">
                                 <label for="language">Select Language</label>
@@ -1175,8 +1255,37 @@ global $ai_modal_type;
                                 </select>
                             </div>
                         </div>
+                        <?php endif; ?>
 
                     </div>
+                    <?php if ( $iseo_v3_on ) : ?>
+                    <?php
+                    // FD11: what the business does and what makes it stand out, collapsed and editable for
+                    // this post (prefilled from Business details; a change is offered for saving on Next);
+                    // "anything else" for this post (not saved). FD12: the niche detail fields ("Your
+                    // personal experience", "Your honest opinion or contrarian take", "A specific result or
+                    // example") are gone under v3; the Planner's questions replace them.
+                    $iseo_v3_desc  = trim( (string) get_option( 'improveseo_business_description', '' ) );
+                    $iseo_v3_stand = trim( (string) get_option( 'improveseo_business_stand_out', '' ) );
+                    ?>
+                    <details class="seo-form-field iseo-v3-collapsed" id="iseo_v3_desc_wrap">
+                        <summary style="cursor:pointer;font-weight:600;"><?php esc_html_e( 'Business description', 'improveseo' ); ?>
+                            <span style="font-weight:normal;color:#6b7280;"><?php echo '' !== $iseo_v3_desc ? esc_html( wp_trim_words( $iseo_v3_desc, 10 ) ) : esc_html__( '(not set)', 'improveseo' ); ?></span></summary>
+                        <textarea class="form-control" id="iseo_v3_business_description" name="iseo_v3_business_description" rows="3" maxlength="1000"
+                            data-saved="<?php echo esc_attr( $iseo_v3_desc ); ?>"><?php echo esc_textarea( $iseo_v3_desc ); ?></textarea>
+                    </details>
+                    <details class="seo-form-field iseo-v3-collapsed" id="iseo_v3_stand_wrap">
+                        <summary style="cursor:pointer;font-weight:600;"><?php esc_html_e( 'What makes the business stand out', 'improveseo' ); ?>
+                            <span style="font-weight:normal;color:#6b7280;"><?php echo '' !== $iseo_v3_stand ? esc_html( wp_trim_words( $iseo_v3_stand, 10 ) ) : esc_html__( '(not set)', 'improveseo' ); ?></span></summary>
+                        <textarea class="form-control" id="iseo_v3_stand_out" name="iseo_v3_stand_out" rows="3" maxlength="600"
+                            data-saved="<?php echo esc_attr( $iseo_v3_stand ); ?>"><?php echo esc_textarea( $iseo_v3_stand ); ?></textarea>
+                    </details>
+                    <div class="seo-form-field">
+                        <label for="iseo_v3_anything_else"><?php esc_html_e( 'Anything else to include for this post (optional)', 'improveseo' ); ?></label>
+                        <textarea class="form-control" id="iseo_v3_anything_else" name="iseo_v3_anything_else" rows="3" maxlength="1000"
+                            placeholder="<?php esc_attr_e( 'Used where it helps the reader. Not saved.', 'improveseo' ); ?>"></textarea>
+                    </div>
+                    <?php else : ?>
                     <div class="seo-form-field iseo-details-block">
                         <label class="iseo-details-head">Details for this post <small style="color:#888;font-weight:normal;margin-left:6px;">(optional &mdash; tailored to your niche)</small>
                             <span class="iseo-info-tip" tabindex="0" role="button" aria-label="Why should I add details?">
@@ -1189,10 +1298,11 @@ global $ai_modal_type;
                         <!-- Niche-specific fields are rendered here by iseoRenderNicheFields() based on the
                              Business Niche selected in Step 1. Each input is named nd_<id> and flows into niche_data. -->
                         <div id="niche_fields_container" class="niche-fields"></div>
-                        <span class="iseo-prefill-hint" style="font-size:12px;color:#888;display:block;">
+                        <span class="iseo-prefill-hint" style="font-size:12px;color:#888;display:block;" data-iseo-details-hint="1">
                             These prompts adapt to your niche. Your business name, location and services come from <strong>Settings &rarr; Business Details</strong> automatically.
                         </span>
                     </div>
+                    <?php endif; // v3 details ?>
                     <div class="seo-form-field">
                         <?php // Replaced a stub info icon whose only content was title="Information". ?>
                         <label for="call_to_action">Call to Action Text
@@ -1223,6 +1333,17 @@ global $ai_modal_type;
                             placeholder="https://example.com/contact">
                         <span id="error_cta_url" style="color:red; display:block;"></span>
                     </div>
+                    <?php if ( $iseo_v3_on ) : ?>
+                    <div class="seo-form-field" id="iseo_v3_cta_phone_wrap">
+                        <label for="iseo_v3_cta_phone"><?php esc_html_e( 'Call to action phone (optional)', 'improveseo' ); ?></label>
+                        <input type="tel" id="iseo_v3_cta_phone" name="iseo_v3_cta_phone" class="form-control" maxlength="40" placeholder="<?php esc_attr_e( 'e.g. 650-555-0100', 'improveseo' ); ?>">
+                        <span style="display:block;margin-top:6px;font-size:13px;"><?php esc_html_e( 'Send readers to:', 'improveseo' ); ?>
+                            <label style="margin:0 12px 0 6px;"><input type="radio" name="iseo_v3_cta_mode" value="link" checked> <?php esc_html_e( 'the link', 'improveseo' ); ?></label>
+                            <label style="margin-right:12px;"><input type="radio" name="iseo_v3_cta_mode" value="phone"> <?php esc_html_e( 'the phone', 'improveseo' ); ?></label>
+                            <label><input type="radio" name="iseo_v3_cta_mode" value="both"> <?php esc_html_e( 'both', 'improveseo' ); ?></label>
+                        </span>
+                    </div>
+                    <?php endif; ?>
                 </div>
 
                 <!-- option 2 -->
@@ -1751,6 +1872,11 @@ global $ai_modal_type;
                                 <select class="form-control" name="content_type" id="cotnt_type"
                                     style="max-width: 100% !important; width: 100%;    padding: 10px 20px !important;">
                                     <!-- <option value="">Tone of Voice</option> -->
+                                    <?php if ( function_exists( 'improveseo_content_v3_active' ) && improveseo_content_v3_active() ) : // FD9: the seven tones under v3 ?>
+                                    <?php foreach ( improveseo_v3_tone_labels() as $iseo_v3_tone_key => $iseo_v3_tone_label ) : ?>
+                                    <option value="<?php echo esc_attr( $iseo_v3_tone_key ); ?>"><?php echo esc_html( $iseo_v3_tone_label ); ?></option>
+                                    <?php endforeach; ?>
+                                    <?php else : ?>
                                     <option value="friendly">Friendly</option>
                                     <option value="professional">Professional</option>
                                     <option value="informational">Informational</option>
@@ -1763,6 +1889,7 @@ global $ai_modal_type;
                                     <option value="encouraging">Encouraging</option>
                                     <option value="persuasive">Persuasive</option>
                                     <option value="poetic">Poetic</option>
+                                    <?php endif; ?>
                                 </select>
                                 <span id="error_cotnt_type" style="color: red;"></span>
                                 <div class="form-group col-md-1"></div>
@@ -3066,6 +3193,24 @@ if ( 'single' !== $ai_modal_type ) {
             // same gate as the bulk wizard: a bare domain gets https:// prepended and
             // written back; an invalid URL shows an inline error and keeps the wizard here.
             if (currentStep === 1 && !normalizeAndValidateCtaUrl('#cta_url', '#error_cta_url')) {
+                return;
+            }
+
+            // Content v3 (Task 1, 23 Nov 2026): Next from step 2 offers to save what changed on step 2
+            // (the save prompt); "Approve Content" (step 4 → 5) writes the meta from the approved
+            // article. Both are no-ops without v3 (assets/js/content-v3-wizard.js).
+            var iseoV3Hook = currentStep === 1 ? window.iseoV3BeforeLeaveStep2 : (currentStep === 3 ? window.iseoV3BeforeApproveContent : null);
+            if (typeof iseoV3Hook === 'function') {
+                var hookHTML = nextStepButton.innerHTML;
+                nextStepButton.disabled = true;
+                Promise.resolve(iseoV3Hook()).then(function (ok) {
+                    nextStepButton.disabled = false;
+                    nextStepButton.innerHTML = hookHTML;
+                    if (ok !== false) { advanceSingleStep(); }
+                }, function () {
+                    nextStepButton.disabled = false;
+                    nextStepButton.innerHTML = hookHTML;
+                });
                 return;
             }
 

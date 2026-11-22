@@ -1325,7 +1325,9 @@ function improveseo_builder()
 
 				// Preview builds must never go public: force draft so the post is
 				// only viewable through WordPress' nonce'd preview link.
-				'post_status' => (isset($project->state) && $project->state === 'Preview')
+				// Content v3 single wizard (RO9, 23 Nov 2026): Submit saves a DRAFT post, which then
+				// opens in the editor (improveseo_v3_open_built_post()). v2 posts are unchanged.
+				'post_status' => ( (isset($project->state) && $project->state === 'Preview') || ( function_exists( 'improveseo_v3_is_single_project' ) && improveseo_v3_is_single_project( $options ) ) )
 					? 'draft'
 					: (strtotime($post_date) <= time() ? 'publish' : 'future')
 
@@ -3385,7 +3387,9 @@ function improveseo_builder_update()
 
 				// Preview builds must never go public: force draft so the post is
 				// only viewable through WordPress' nonce'd preview link.
-				'post_status' => (isset($project->state) && $project->state === 'Preview')
+				// Content v3 single wizard (RO9, 23 Nov 2026): Submit saves a DRAFT post, which then
+				// opens in the editor (improveseo_v3_open_built_post()). v2 posts are unchanged.
+				'post_status' => ( (isset($project->state) && $project->state === 'Preview') || ( function_exists( 'improveseo_v3_is_single_project' ) && improveseo_v3_is_single_project( $options ) ) )
 					? 'draft'
 					: (strtotime($post_date) <= time() ? 'publish' : 'future')
 

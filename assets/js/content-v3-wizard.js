@@ -155,7 +155,10 @@
       language: $('#language').val() || '',
       niche: nicheLabel(),
       niche_other: nicheOther(),
-      regenerate: regenerate ? '1' : '0'
+      regenerate: regenerate ? '1' : '0',
+      // FD2 / FD4: this post's ideal client and service (absent → Business details).
+      ideal_client: idealClient() === null ? undefined : idealClient(),
+      featured_service: serviceValue() === null ? undefined : serviceValue()
     })
       .done(function (res) {
         hideLoading();
@@ -193,20 +196,71 @@
   };
 
   /* ----------------------------------------------------------------------------------
-   * Approve title → step 2 (W3, W7, W8). Runs when the user leaves step 1, after the
-   * existing title approval and credit check. The plan is cached per title + keyword + town
-   * so going back and forward does not plan twice.
+   * Approve title on step 1 (Task 1, 23 Nov 2026: RO3, RO4, FD6, FD7, FD8). Ticking "Approve"
+   * runs the title check, research and the Planner at once; the post size (the Planner's
+   * suggestion and reason, sizes too small for the title greyed out with a one-click fix), the
+   * "Article type: … · change" line and, when flagged, the regulated line appear under the title.
+   * Editing an approved title un-approves it with "Changing the approved title reruns research";
+   * changing only its number reruns just the title check (the server keeps research and the
+   * plan) and the size follows the new minimum. A new keyword, town, service or ideal client
+   * also un-approves. The plan is cached per title and inputs, so Previous/Next never plans twice.
    * ---------------------------------------------------------------------------------- */
   var SIZE_VALUES = { small: '600 to 1200 words', medium: '1200 to 2400 words', large: '2400 to 3600 words' };
   var SIZE_ORDER = ['small', 'medium', 'large'];
+  // Items each size can hold at the strictest 60 words per item, never above 15 (server:
+  // planner-fallback.ts SIZE_TARGETS / STRICTEST_WORDS_PER_ITEM / NUMBERED_ITEMS_CAP).
+  var SIZE_ITEM_CAP = { small: 8, medium: 15, large: 15 };
   var lastApproveSig = '';
+  var approvedTitleText = '';
+  var numberTimer = null;
   window.iseoV3Plan = null;
 
   function approvedTitle() {
     if ($('#seed_select').val() === 'seed_option1') {
-      return seedKeyword(); // "Exact Keyword as Title"
+      return seedKeyword(); // "Exact Keyword as Title" (v2 pages only; the v3 wizard has one title box)
     }
     return ($('#maintitlearea').val() || '').trim();
+  }
+
+  /** FD2: the ideal client for this post (null when the field is not on the page). */
+  function idealClient() {
+    var $i = $('#iseo_v3_ideal_client');
+    return $i.length ? ($i.val() || '').trim() : null;
+  }
+
+  /** FD4: the service to feature ('' = none; null when the picker is not on the page). */
+  function serviceValue() {
+    var $s = $('#iseo_v3_service');
+    if (!$s.length) {
+      return null;
+    }
+    var v = $s.val() || '';
+    return v === '__new' ? ($('#iseo_v3_new_service').val() || '').trim() : v;
+  }
+
+  /** Per-post business fields for the title and approve requests (absent → Business details). */
+  function postFields(data) {
+    var ic = idealClient();
+    var sv = serviceValue();
+    if (ic !== null) { data.ideal_client = ic; }
+    if (sv !== null) { data.featured_service = sv; }
+    $('#iseo_v3_featured_service').val(sv || '');
+    return data;
+  }
+  window.iseoV3PostFields = postFields;
+
+  function numberFree(title) {
+    return String(title || '').toLowerCase().replace(/\d+/g, '#').replace(/\s+/g, ' ').trim();
+  }
+
+  function titleItems(title) {
+    var m = /(?:^|\s)(\d{1,3})(?=\s)/.exec(' ' + String(title || '') + ' ');
+    return m ? parseInt(m[1], 10) : null;
+  }
+
+  function inputsSig() {
+    var c = townChoice();
+    return [seedKeyword(), c.town, c.notAbout ? '1' : '0', $('#language').val() || '', serviceValue() || '', idealClient() || ''].join('|').toLowerCase();
   }
 
   function sizeKeyFromValue(v) {
@@ -218,7 +272,11 @@
     return '';
   }
 
-  /** W8: sizes below the minimum cannot be chosen, in step 2 and in step 1's priced select. */
+  function sizeLabel(k) {
+    return ({ small: t.sizeSmall, medium: t.sizeMedium, large: t.sizeLarge })[k] || k;
+  }
+
+  /** FD6: sizes below the minimum are greyed out (and in the hidden priced select that bills). */
   function applyMinimumSize(minimum) {
     var minIdx = Math.max(0, SIZE_ORDER.indexOf(minimum));
     $('#iseo_v3_post_size option').each(function () {
@@ -235,17 +293,46 @@
       return;
     }
     $('#iseo_v3_post_size').val(key);
-    // #post_size is what the credit estimate and the generation read; keep it in step.
+    // #post_size is what the credit check and the generation read; keep it in step.
     $('#post_size').val(SIZE_VALUES[key]).trigger('change');
+  }
+
+  /** FD6: the reason a size is greyed out, and the one-click fix that lowers the number in the title. */
+  function renderSizeFix(minimum, title) {
+    var $fix = $('#iseo_v3_size_fix').empty().hide();
+    var minIdx = SIZE_ORDER.indexOf(minimum);
+    var items = titleItems(title);
+    if (minIdx <= 0 || !items) {
+      return;
+    }
+    var blocked = SIZE_ORDER.slice(0, minIdx);
+    $fix.append(document.createTextNode(sprintf2(t.sizeTooSmall, String(items), blocked.map(sizeLabel).join(', ')) + ' '));
+    var target = blocked[blocked.length - 1];
+    var fits = SIZE_ITEM_CAP[target];
+    if (fits && fits < items) {
+      $('<a href="#" class="iseo-v3-size-fix-link"></a>')
+        .text(sprintf2(t.sizeFixButton, String(fits), sizeLabel(target)))
+        .attr('data-fits', String(fits))
+        .appendTo($fix);
+    }
+    $fix.show();
+  }
+
+  function typeLabel(type) {
+    return ({ cost: t.typeCost, decision: t.typeDecision, question: t.typeQuestion, topic: t.typeTopic })[type] || type;
   }
 
   function renderPlan(d) {
     var plan = d.plan || {};
-    $('#iseo_v3_article_type').val(plan.article_type || 'topic');
+    var type = plan.article_type || 'topic';
+    $('#iseo_v3_article_type').val(type).hide();
+    $('#iseo_v3_type_label').text(typeLabel(type));
     applyMinimumSize(plan.minimum_size || 'small');
     setSize(plan.post_size || plan.minimum_size || 'small');
     $('#iseo_v3_size_reason').text(plan.size_reason || '');
+    renderSizeFix(plan.minimum_size || 'small', d.title || approvedTitle());
 
+    // Step 2: up to two questions from the Planner (optional, not saved).
     var $q = $('#iseo_v3_owner_questions').empty();
     (plan.owner_questions || []).forEach(function (question, i) {
       var id = 'iseo_v3_owner_answer_' + i;
@@ -260,16 +347,11 @@
       $q.prepend($('<p style="margin:0 0 6px;font-weight:600;"></p>').text(t.ownerHeading || ''));
     }
 
+    // FD8: Keep / Turn off for a post-level suggestion. Not shown for a business confirmed as
+    // Regulated: the business level applies (the article request then sends no override).
     var r = d.regulated || {};
-    if (r.suggested) {
-      var text;
-      if (r.by === 'business') {
-        text = t.regulatedBusiness;
-      } else if (r.phrase) {
-        text = sprintf2(t.regulatedTopic, r.phrase, '');
-      } else {
-        text = sprintf2(t.regulatedPlanner, r.reason || t.regulatedGeneric, '');
-      }
+    if (r.suggested && r.by !== 'business') {
+      var text = r.phrase ? sprintf2(t.regulatedTopic, r.phrase, '') : sprintf2(t.regulatedPlanner, r.reason || t.regulatedGeneric, '');
       $('#iseo_v3_regulated_text').text(text);
       $('input[name="iseo_v3_regulated_choice"][value="keep"]').prop('checked', true);
       $('#iseo_v3_regulated_shown').val('1');
@@ -283,14 +365,17 @@
     if (d.fallback) {
       notes.push(t.planFallback);
     }
-    if (d.research && d.research.status && d.research.status !== 'ok') {
+    if (d.research && d.research.status && d.research.status !== 'ok' && d.research.status !== 'kept') {
       notes.push(t.researchSkipped);
     }
     $('#iseo_v3_plan_note').text(notes.join(' ')).toggle(notes.length > 0);
+    $('#iseo_v3_reruns_line').hide();
     $('#iseo_v3_plan').show();
   }
 
-  window.iseoV3BeforeAdvance = function () {
+  /** Approve title on the server: title check → research → Planner (or the number-only check). */
+  function runApprove(opts) {
+    opts = opts || {};
     return new Promise(function (resolve) {
       if (!window.iseoContentV3 || window.iseoContentV3.active !== '1') {
         resolve(true);
@@ -306,19 +391,29 @@
         resolve(false);
         return;
       }
-      var sig = [title, kw, c.town, c.notAbout ? '1' : '0'].join('|').toLowerCase();
+      if ($('#iseo_v3_service').val() === '__new' && !serviceValue()) {
+        notify('warning', t.newServiceEmpty, t.planFailedHeading);
+        resolve(false);
+        return;
+      }
+      if (!title) {
+        notify('warning', t.approveFirst, t.planFailedHeading);
+        resolve(false);
+        return;
+      }
+      var sig = [title.toLowerCase(), inputsSig()].join('|');
       if (sig === lastApproveSig && window.iseoV3Plan) {
         resolve(true);
         return;
       }
-      if (typeof window.ImproveSEOLoading !== 'undefined') {
+      if (!opts.quiet && typeof window.ImproveSEOLoading !== 'undefined') {
         window.ImproveSEOLoading.show({ title: t.planning, message: t.planningMsg });
       }
       $.ajax({
         url: cfg.ajaxUrl,
         type: 'POST',
         timeout: 450000,
-        data: {
+        data: postFields({
           action: 'improveseo_v3_approve_title',
           nonce: cfg.nonce,
           session_key: sessionKey(),
@@ -329,7 +424,7 @@
           language: $('#language').val() || '',
           niche: nicheLabel(),
           niche_other: nicheOther()
-        }
+        })
       })
         .done(function (res) {
           hideLoading();
@@ -346,8 +441,9 @@
           window.iseoV3Plan = res.data;
           window.iseoV3SessionUsed = true;
           lastApproveSig = sig;
+          approvedTitleText = title;
           renderPlan(res.data);
-          if (res.data.title_notes && res.data.title_notes.length) {
+          if (res.data.title_notes && res.data.title_notes.length && !res.data.number_only) {
             notify('info', res.data.title_notes.join(' '), t.titleNotesHeading);
           }
           resolve(true);
@@ -357,6 +453,243 @@
           var m = xhr && xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message ? xhr.responseJSON.data.message : t.planFailed;
           notify('error', m, t.planFailedHeading);
           resolve(false);
+        });
+    });
+  }
+
+  /** Back to "not approved": the plan is hidden; a title edit also shows the RO4 line. */
+  function unapprove(showLine) {
+    window.iseoV3Plan = null;
+    lastApproveSig = '';
+    approvedTitleText = '';
+    $('#iseo_v3_plan').hide();
+    $('#iseo_v3_reruns_line').toggle(!!showLine);
+    var $box = $('#checkbox_need');
+    if ($box.prop('checked')) {
+      $box.prop('checked', false).trigger('change');
+    }
+  }
+
+  // Ticking "Approve" plans the article right away (step 1).
+  $(document).on('change', '#checkbox_need', function () {
+    if (!this.checked || !window.iseoContentV3 || window.iseoContentV3.active !== '1') {
+      return;
+    }
+    var box = this;
+    runApprove().then(function (ok) {
+      if (!ok && box.checked) {
+        $(box).prop('checked', false).trigger('change');
+      }
+    });
+  });
+
+  // RO4: editing the approved title.
+  $(document).on('input', '#maintitlearea', function () {
+    if (!window.iseoV3Plan || !approvedTitleText) {
+      return;
+    }
+    var now = approvedTitle();
+    clearTimeout(numberTimer);
+    if (now === approvedTitleText) {
+      return;
+    }
+    if (titleItems(now) && numberFree(now) === numberFree(approvedTitleText)) {
+      // Only the number changed: the title check runs again; research and the plan stay.
+      numberTimer = setTimeout(function () { runApprove({ quiet: true }); }, 700);
+      return;
+    }
+    unapprove(true);
+  });
+
+  // A new keyword, town, service or ideal client makes the plan stale (DC6: a new keyword clears it).
+  $(document).on('input change', '#seed_keyword, #iseo_v3_target_town, #iseo_v3_new_town, #iseo_v3_service, #iseo_v3_new_service, #iseo_v3_ideal_client, #language', function () {
+    if (window.iseoV3Plan && approvedTitleText && inputsSig() !== lastApproveSig.split('|').slice(1).join('|')) {
+      unapprove(false);
+    }
+  });
+
+  // FD7: "change" opens the article type dropdown.
+  $(document).on('click', '#iseo_v3_type_change', function (e) {
+    e.preventDefault();
+    $('#iseo_v3_article_type').toggle();
+  });
+  $(document).on('change', '#iseo_v3_article_type', function () {
+    $('#iseo_v3_type_label').text(typeLabel($(this).val()));
+  });
+
+  // FD6: the one-click fix lowers the number in the title (then the number-only check runs).
+  $(document).on('click', '.iseo-v3-size-fix-link', function (e) {
+    e.preventDefault();
+    var fits = $(this).attr('data-fits');
+    var title = approvedTitle();
+    var fixed = (' ' + title + ' ').replace(/(\s)(\d{1,3})(?=\s)/, '$1' + fits).trim();
+    if (fixed !== title) {
+      $('#maintitlearea').val(fixed).trigger('input');
+    }
+  });
+
+  // FD4: "A new service…" shows its text box.
+  $(document).on('change', '#iseo_v3_service', function () {
+    $('#iseo_v3_new_service').toggle($(this).val() === '__new');
+  });
+
+  /* ---- RO5: credits for the chosen size, then the save prompt (Next) ---- */
+
+  function modal(kind, spec) {
+    if (window.iseoModal && window.iseoModal[kind]) {
+      return window.iseoModal[kind](spec);
+    }
+    return Promise.resolve(window.confirm(spec.message) ? 'primary' : 'secondary');
+  }
+
+  function confirmCredits() {
+    var key = $('#iseo_v3_post_size').val() || sizeKeyFromValue($('#post_size').val());
+    var price = window.iseoCreditEstimate && typeof window.iseoCreditEstimate.unitPrice === 'function' ? window.iseoCreditEstimate.unitPrice(SIZE_VALUES[key]) : null;
+    var message = price ? sprintf2(t.creditConfirm, sizeLabel(key), String(price)) : sprintf2(t.creditConfirmNoPrice, sizeLabel(key), '');
+    return modal('info', { title: t.creditHeading, message: message, primary: { label: t.continue }, secondary: { label: t.cancel } })
+      .then(function (r) { return r === 'primary'; });
+  }
+
+  var answered = {}; // change key + value already answered in a save prompt: never asked twice
+
+  function savePrompt(changes) {
+    var open = changes.filter(function (c) { return c.value !== '' && !answered[c.key + '|' + c.value]; });
+    if (!open.length || !window.iseoModal) {
+      return Promise.resolve(true);
+    }
+    var list = document.createElement('div');
+    open.forEach(function (c, i) {
+      var row = document.createElement('label');
+      row.style.display = 'block';
+      row.style.margin = '6px 0';
+      var box = document.createElement('input');
+      box.type = 'checkbox';
+      box.className = 'iseo-v3-save-tick';
+      box.setAttribute('data-i', String(i));
+      row.appendChild(box);
+      row.appendChild(document.createTextNode(' ' + c.label + ': ' + (c.display || c.value)));
+      list.appendChild(row);
+    });
+    return modal('info', { title: t.saveHeading, message: t.saveLead, content: list, primary: { label: t.saveTicked }, secondary: { label: t.saveSkip } })
+      .then(function (r) {
+        var ticked = {};
+        if (r === 'primary') {
+          list.querySelectorAll('.iseo-v3-save-tick').forEach(function (b) {
+            if (b.checked) {
+              var c = open[Number(b.getAttribute('data-i'))];
+              ticked[c.key] = c.value;
+            }
+          });
+        }
+        open.forEach(function (c) { answered[c.key + '|' + c.value] = true; });
+        if (!Object.keys(ticked).length) {
+          return true;
+        }
+        return $.post(cfg.ajaxUrl, { action: 'improveseo_v3_save_details', nonce: cfg.nonce, details: ticked })
+          .then(function (res) {
+            if (res && res.success) {
+              notify('success', t.saveDone, t.saveHeading);
+              if (ticked.ideal_client !== undefined) { $('#iseo_v3_ideal_client').attr('data-saved', ticked.ideal_client); }
+              if (ticked.business_description !== undefined) { $('#iseo_v3_business_description').attr('data-saved', ticked.business_description); }
+              if (ticked.stand_out !== undefined) { $('#iseo_v3_stand_out').attr('data-saved', ticked.stand_out); }
+              if (ticked.point_of_view !== undefined) { cfg.pov = ticked.point_of_view; }
+            }
+            return true;
+          }, function () { return true; });
+      });
+  }
+
+  function stepOneChanges() {
+    var out = [];
+    var c = townChoice();
+    if ($('#iseo_v3_target_town').val() === '__new' && c.town) {
+      out.push({ key: 'town', label: t.labelTown, value: c.town });
+    }
+    if ($('#iseo_v3_service').val() === '__new' && serviceValue()) {
+      out.push({ key: 'service', label: t.labelService, value: serviceValue() });
+    }
+    var $ic = $('#iseo_v3_ideal_client');
+    if ($ic.length && ($ic.val() || '').trim() !== ($ic.attr('data-saved') || '').trim()) {
+      out.push({ key: 'ideal_client', label: t.labelIdealClient, value: ($ic.val() || '').trim() });
+    }
+    return out;
+  }
+
+  function stepTwoChanges() {
+    var out = [];
+    var $pov = $('select[name="point_of_view"][data-iseo-v3-pov]');
+    if ($pov.length && $pov.val() && $pov.val() !== cfg.pov) {
+      out.push({ key: 'point_of_view', label: t.labelPov, value: $pov.val(), display: $pov.find('option:selected').text() });
+    }
+    [['#iseo_v3_business_description', 'business_description', t.labelDescription], ['#iseo_v3_stand_out', 'stand_out', t.labelStandOut]].forEach(function (f) {
+      var $f = $(f[0]);
+      if ($f.length && ($f.val() || '').trim() !== ($f.attr('data-saved') || '').trim() && ($f.val() || '').trim() !== '') {
+        out.push({ key: f[1], label: f[2], value: ($f.val() || '').trim(), display: ($f.val() || '').trim().slice(0, 80) });
+      }
+    });
+    return out;
+  }
+
+  /** Next, step 1 → 2 (called by the wizard after its connection/credit check). */
+  window.iseoV3BeforeAdvance = function () {
+    return runApprove().then(function (ok) {
+      if (!ok || !window.iseoContentV3 || window.iseoContentV3.active !== '1') {
+        return ok;
+      }
+      return confirmCredits().then(function (go) {
+        if (!go) {
+          return false;
+        }
+        return savePrompt(stepOneChanges());
+      });
+    });
+  };
+
+  /** Next, step 2 → 3: the same save prompt for what changed on step 2. */
+  window.iseoV3BeforeLeaveStep2 = function () {
+    if (!window.iseoContentV3 || window.iseoContentV3.active !== '1') {
+      return Promise.resolve(true);
+    }
+    return savePrompt(stepTwoChanges());
+  };
+
+  /** RO7: "Approve Content" (step 4 → 5) writes the meta from the article being approved. */
+  window.iseoV3BeforeApproveContent = function () {
+    if (!window.iseoContentV3 || window.iseoContentV3.active !== '1') {
+      return Promise.resolve(true);
+    }
+    var html = '';
+    try {
+      html = window.tinymce && window.tinymce.activeEditor ? window.tinymce.activeEditor.getContent() : '';
+    } catch (e) {
+      html = '';
+    }
+    if (!html) {
+      html = $('#showmydataindivText').val() || '';
+    }
+    if (!html.replace(/<[^>]+>/g, '').trim()) {
+      return Promise.resolve(true);
+    }
+    if (typeof window.ImproveSEOLoading !== 'undefined') {
+      window.ImproveSEOLoading.show({ title: t.metaWriting, message: t.metaWritingMsg });
+    }
+    return new Promise(function (resolve) {
+      $.ajax({ url: cfg.ajaxUrl, type: 'POST', timeout: 150000, data: { action: 'improveseo_v3_meta', nonce: cfg.nonce, session_key: sessionKey(), content: html } })
+        .done(function (res) {
+          hideLoading();
+          if (res && res.success && res.data && res.data.fallback !== 'v2') {
+            $('#meta_title').val(res.data.meta_title || '').trigger('input');
+            $('#meta_descreption').val(res.data.meta_description || '').trigger('input');
+          } else if (!res || !res.success) {
+            notify('warning', (res && res.data && res.data.message) || t.metaFailed, t.metaFailedHeading);
+          }
+          resolve(true);
+        })
+        .fail(function (xhr) {
+          hideLoading();
+          var m = xhr && xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message ? xhr.responseJSON.data.message : t.metaFailed;
+          notify('warning', m, t.metaFailedHeading);
+          resolve(true);
         });
     });
   };

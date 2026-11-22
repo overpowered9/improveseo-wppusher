@@ -569,6 +569,57 @@ function improveseo_content_v3_niche_for_request() {
 	return $wizard;
 }
 
+/**
+ * Task 1 (23 Nov 2026), single wizard per-post values: when the wizard sends a field (the step 1
+ * "Writing for" ideal client, the service picker), this post uses it; otherwise (bulk, older pages)
+ * the Business details value. Sent but empty means "none for this post".
+ *
+ * @param string $post_key Request field.
+ * @param string $option   Business details option to fall back to.
+ * @param int    $max      Maximum length.
+ * @return string
+ */
+function improveseo_v3_wizard_value( $post_key, $option, $max = 300 ) {
+	// phpcs:ignore WordPress.Security.NonceVerification.Missing -- every caller verified the nonce first.
+	if ( isset( $_POST[ $post_key ] ) ) {
+		return improveseo_content_v3_post_text( $post_key, $max );
+	}
+	return trim( (string) get_option( $option, '' ) );
+}
+
+/**
+ * FD4: the saved services (Business details), newest list first, with the older single service
+ * folded in. Each entry is "Name" or "Name: description".
+ *
+ * @return string[]
+ */
+function improveseo_business_services() {
+	$list = get_option( 'improveseo_business_services', array() );
+	$list = is_array( $list ) ? array_values( array_filter( array_map( 'sanitize_text_field', $list ) ) ) : array();
+	$one  = trim( (string) get_option( 'improveseo_business_service', '' ) );
+	if ( '' !== $one && ! in_array( $one, $list, true ) ) {
+		array_unshift( $list, $one );
+	}
+	return array_slice( array_unique( $list ), 0, 50 );
+}
+
+/**
+ * FD1: the wizard's language default: the site's WordPress language, else English (US). The three
+ * values are the wizard's existing options.
+ *
+ * @return string
+ */
+function improveseo_v3_default_language() {
+	$locale = function_exists( 'get_locale' ) ? (string) get_locale() : 'en_US';
+	if ( 0 === strpos( $locale, 'de' ) ) {
+		return 'German';
+	}
+	if ( in_array( $locale, array( 'en_GB', 'en_AU', 'en_NZ', 'en_ZA', 'en_IE' ), true ) ) {
+		return 'UK English';
+	}
+	return 'US English';
+}
+
 add_action( 'wp_ajax_improveseo_v3_generate_title', 'improveseo_ajax_v3_generate_title' );
 function improveseo_ajax_v3_generate_title() {
 	check_ajax_referer( 'improveseo_ajax', 'nonce' );
@@ -598,7 +649,7 @@ function improveseo_ajax_v3_generate_title() {
 		'language'           => improveseo_content_v3_post_text( 'language', 40 ),
 		'niche'              => improveseo_content_v3_niche_for_request(),
 		'reach'              => $reach,
-		'featured_service'   => trim( (string) get_option( 'improveseo_business_service', '' ) ),
+		'featured_service'   => improveseo_v3_wizard_value( 'featured_service', 'improveseo_business_service', 200 ),
 		'target_town'        => $target_town,
 		'not_about_location' => $not_about,
 		'state_hint'         => improveseo_business_state_hint(),
@@ -606,7 +657,7 @@ function improveseo_ajax_v3_generate_title() {
 		// T5: the business-level proof level (decided 3 Nov). Standard unless the user chose Regulated.
 		'proof_level'        => improveseo_business_proof_level(),
 	);
-	$ideal_client = trim( (string) get_option( 'improveseo_business_ideal_client', '' ) );
+	$ideal_client = improveseo_v3_wizard_value( 'ideal_client', 'improveseo_business_ideal_client', 300 );
 	if ( '' !== $ideal_client ) {
 		$body['ideal_client'] = $ideal_client;
 	}
@@ -722,6 +773,42 @@ function improveseo_content_v3_enqueue() {
 			'reviewLead'        => __( 'We wrote this article twice, but it still misses some of our quality checks:', 'improveseo' ),
 			'useAnyway'         => __( 'Use anyway', 'improveseo' ),
 			'regenerate'        => __( 'Regenerate', 'improveseo' ),
+			// Task 1 (23 Nov 2026): Approve title on step 1, the save prompt, credits on Next, meta on Approve Content.
+			'typeCost'          => __( 'Cost guide', 'improveseo' ),
+			'typeDecision'      => __( 'Decision guide', 'improveseo' ),
+			'typeQuestion'      => __( 'Question guide', 'improveseo' ),
+			'typeTopic'         => __( 'Topic guide', 'improveseo' ),
+			/* translators: 1: number of items in the title, 2: size names that cannot hold them. */
+			'sizeTooSmall'      => __( '%2$s cannot hold %1$s items.', 'improveseo' ),
+			/* translators: 1: the number that fits, 2: the size name. */
+			'sizeFixButton'     => __( 'Use %1$s items so %2$s fits', 'improveseo' ),
+			'sizeSmall'         => __( 'Small', 'improveseo' ),
+			'sizeMedium'        => __( 'Medium', 'improveseo' ),
+			'sizeLarge'         => __( 'Large', 'improveseo' ),
+			'approveFirst'      => __( 'Approve the title first: research and the plan are made from it.', 'improveseo' ),
+			'creditHeading'     => __( 'Credits for this post', 'improveseo' ),
+			/* translators: 1: size name, 2: number of credits. */
+			'creditConfirm'     => __( 'A %1$s post uses %2$s credits when it is generated. Continue?', 'improveseo' ),
+			/* translators: %s: size name. */
+			'creditConfirmNoPrice' => __( 'A %s post is charged when it is generated. Continue?', 'improveseo' ),
+			'continue'          => __( 'Continue', 'improveseo' ),
+			'cancel'            => __( 'Cancel', 'improveseo' ),
+			'saveHeading'       => __( 'Save these to your Business details?', 'improveseo' ),
+			'saveLead'          => __( 'This post uses them either way. Tick the ones to keep for future posts; nothing is saved unless ticked.', 'improveseo' ),
+			'saveTicked'        => __( 'Save ticked and continue', 'improveseo' ),
+			'saveSkip'          => __( 'Continue without saving', 'improveseo' ),
+			'saveDone'          => __( 'Saved to Business details.', 'improveseo' ),
+			'labelTown'         => __( 'New town', 'improveseo' ),
+			'labelService'      => __( 'New service', 'improveseo' ),
+			'labelIdealClient'  => __( 'Ideal client', 'improveseo' ),
+			'labelPov'          => __( 'How the business refers to itself', 'improveseo' ),
+			'labelDescription'  => __( 'Business description', 'improveseo' ),
+			'labelStandOut'     => __( 'What makes the business stand out', 'improveseo' ),
+			'metaWriting'       => __( 'Writing the meta title and description...', 'improveseo' ),
+			'metaWritingMsg'    => __( 'Written from the article you approved.', 'improveseo' ),
+			'metaFailed'        => __( 'We could not write the meta title and description this time. You can type them on this step.', 'improveseo' ),
+			'metaFailedHeading' => __( 'Meta not written', 'improveseo' ),
+			'newServiceEmpty'   => __( 'Type the service, or choose "— None —".', 'improveseo' ),
 		),
 	) );
 }
@@ -762,7 +849,7 @@ function improveseo_ajax_v3_approve_title() {
 		'niche'              => improveseo_content_v3_niche_for_request(),
 		'niche_profile'      => (string) get_option( 'improveseo_business_profile', '' ),
 		'reach'              => $reach,
-		'featured_service'   => trim( (string) get_option( 'improveseo_business_service', '' ) ),
+		'featured_service'   => improveseo_v3_wizard_value( 'featured_service', 'improveseo_business_service', 200 ),
 		'target_town'        => $target_town,
 		'not_about_location' => $not_about,
 		'state_hint'         => improveseo_business_state_hint(),
@@ -772,7 +859,7 @@ function improveseo_ajax_v3_approve_title() {
 	if ( '' !== $description ) {
 		$body['business_description'] = $description;
 	}
-	$ideal_client = trim( (string) get_option( 'improveseo_business_ideal_client', '' ) );
+	$ideal_client = improveseo_v3_wizard_value( 'ideal_client', 'improveseo_business_ideal_client', 300 );
 	if ( '' !== $ideal_client ) {
 		$body['ideal_client'] = $ideal_client;
 	}
@@ -815,6 +902,8 @@ function improveseo_ajax_v3_approve_title() {
 	wp_send_json_success( array(
 		'title'       => isset( $d['title'] ) ? sanitize_text_field( (string) $d['title'] ) : $title,
 		'title_notes' => $notes,
+		// RO4: only the number in the approved title changed: research and the Planner were kept.
+		'number_only' => ! empty( $d['number_only'] ),
 		'plan'        => array(
 			'article_type'    => isset( $plan['article_type'] ) && in_array( $plan['article_type'], $types, true ) ? $plan['article_type'] : 'topic',
 			'post_size'       => isset( $plan['post_size'] ) && in_array( $plan['post_size'], $sizes, true ) ? $plan['post_size'] : 'small',
@@ -834,6 +923,97 @@ function improveseo_ajax_v3_approve_title() {
 		),
 		'fallback'    => ! empty( $d['fallback'] ),
 	) );
+}
+
+/**
+ * RO7 (23 Nov 2026): "Approve Content" writes the meta title and description from the finished
+ * article (the article on step 4, as approved). Server: POST /api/v1/content-v3/meta, which holds the
+ * lengths to 50–60 and 150–160 characters. Nothing is saved here; step 5's fields are filled.
+ */
+add_action( 'wp_ajax_improveseo_v3_meta', 'improveseo_ajax_v3_meta' );
+function improveseo_ajax_v3_meta() {
+	check_ajax_referer( 'improveseo_ajax', 'nonce' );
+	if ( ! improveseo_can_generate() ) {
+		wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'improveseo' ) ), 403 );
+	}
+	if ( ! improveseo_content_v3_active() ) {
+		wp_send_json_success( array( 'fallback' => 'v2' ) );
+	}
+	$session_key = improveseo_content_v3_session_key( isset( $_POST['session_key'] ) ? $_POST['session_key'] : '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- validated by improveseo_content_v3_session_key().
+	$content     = isset( $_POST['content'] ) ? wp_kses_post( wp_unslash( (string) $_POST['content'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized by wp_kses_post().
+	if ( '' === $session_key || '' === trim( wp_strip_all_tags( $content ) ) ) {
+		wp_send_json_error( array( 'message' => __( 'The article is empty.', 'improveseo' ) ), 400 );
+	}
+	$error  = '';
+	$status = 0;
+	$data   = improveseo_content_v3_request( 'POST', '/api/v1/content-v3/meta', array( 'session_key' => $session_key, 'content' => $content ), $error, $status, 120 );
+	if ( ! is_array( $data ) ) {
+		wp_send_json_error( array( 'message' => $error ), $status ? $status : 502 );
+	}
+	$d = isset( $data['data'] ) && is_array( $data['data'] ) ? $data['data'] : array();
+	wp_send_json_success( array(
+		'meta_title'       => isset( $d['meta_title'] ) ? sanitize_text_field( (string) $d['meta_title'] ) : '',
+		'meta_description' => isset( $d['meta_description'] ) ? sanitize_text_field( (string) $d['meta_description'] ) : '',
+	) );
+}
+
+/**
+ * RO5 save prompt (23 Nov 2026): on Next (step 1 → 2 and 2 → 3) the wizard lists each Business
+ * detail the user added or changed for this post, each with its own checkbox, none ticked. Only the
+ * ticked ones arrive here and are saved to Business details. The article uses the wizard values
+ * either way.
+ */
+add_action( 'wp_ajax_improveseo_v3_save_details', 'improveseo_ajax_v3_save_details' );
+function improveseo_ajax_v3_save_details() {
+	check_ajax_referer( 'improveseo_ajax', 'nonce' );
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'improveseo' ) ), 403 );
+	}
+	$raw   = isset( $_POST['details'] ) && is_array( $_POST['details'] ) ? wp_unslash( $_POST['details'] ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- each field is sanitized below.
+	$saved = array();
+	foreach ( $raw as $field => $value ) {
+		$value = is_string( $value ) ? $value : '';
+		switch ( $field ) {
+			case 'ideal_client':
+				update_option( 'improveseo_business_ideal_client', improveseo_sanitize_business_long_text( $value ) );
+				$saved[] = $field;
+				break;
+			case 'business_description':
+				update_option( 'improveseo_business_description', improveseo_sanitize_business_long_text( $value ) );
+				$saved[] = $field;
+				break;
+			case 'stand_out':
+				update_option( 'improveseo_business_stand_out', improveseo_sanitize_business_long_text( $value ) );
+				$saved[] = $field;
+				break;
+			case 'point_of_view':
+				$pov = improveseo_sanitize_business_pov( $value );
+				if ( '' !== $pov ) {
+					update_option( 'improveseo_business_pov', $pov );
+					$saved[] = $field;
+				}
+				break;
+			case 'town':
+				$town = trim( sanitize_text_field( $value ) );
+				if ( '' !== $town ) {
+					$towns = improveseo_business_towns();
+					$towns[] = $town;
+					update_option( 'improveseo_business_towns', improveseo_sanitize_business_towns( implode( "\n", $towns ) ) );
+					$saved[] = $field;
+				}
+				break;
+			case 'service':
+				$service = trim( sanitize_text_field( $value ) );
+				if ( '' !== $service ) {
+					$list   = improveseo_business_services();
+					$list[] = function_exists( 'mb_substr' ) ? mb_substr( $service, 0, 200 ) : substr( $service, 0, 200 );
+					update_option( 'improveseo_business_services', array_slice( array_values( array_unique( $list ) ), 0, 50 ), false );
+					$saved[] = $field;
+				}
+				break;
+		}
+	}
+	wp_send_json_success( array( 'saved' => $saved ) );
 }
 
 /* ======================================================================================
@@ -1031,7 +1211,46 @@ function improveseo_v3_regulated_niche() {
  */
 function improveseo_v3_tone( $tone ) {
 	$tone = sanitize_key( (string) $tone );
+	// FD9 (decided 25 Oct): the tone list is Friendly, Professional, Casual, Authoritative, Neutral,
+	// Encouraging, Witty. A removed tone saved earlier is mapped, never sent.
+	$removed = array(
+		'informational' => 'neutral',
+		'transactional' => 'professional',
+		'persuasive'    => 'professional',
+		'inspirational' => 'encouraging',
+		'poetic'        => 'friendly',
+	);
+	if ( isset( $removed[ $tone ] ) ) {
+		$tone = $removed[ $tone ];
+	}
+	if ( ! in_array( $tone, improveseo_v3_tones(), true ) ) {
+		$tone = 'professional';
+	}
 	return 'witty' === $tone && improveseo_v3_regulated_niche() ? 'friendly' : $tone;
+}
+
+/**
+ * FD9: the seven tones, value => label (the dropdown and the setup suggestion use only these).
+ *
+ * @return string[] Keys.
+ */
+function improveseo_v3_tones() {
+	return array_keys( improveseo_v3_tone_labels() );
+}
+
+/**
+ * @return array<string,string>
+ */
+function improveseo_v3_tone_labels() {
+	return array(
+		'friendly'      => __( 'Friendly', 'improveseo' ),
+		'professional'  => __( 'Professional', 'improveseo' ),
+		'casual'        => __( 'Casual', 'improveseo' ),
+		'authoritative' => __( 'Authoritative', 'improveseo' ),
+		'neutral'       => __( 'Neutral', 'improveseo' ),
+		'encouraging'   => __( 'Encouraging', 'improveseo' ),
+		'witty'         => __( 'Witty', 'improveseo' ),
+	);
 }
 
 /**
@@ -1111,7 +1330,10 @@ function improveseo_content_v3_generate_article( array $arr, $title ) {
 			$pricing .= ( $pricing ? '; ' : '' ) . $v;
 		}
 	}
-	$anything = trim( implode( "\n", array_filter( array( $text( 'custom_instruction', 500 ), implode( "\n", $details ) ) ) ) );
+	// FD11: "Anything else to include for this post" (not saved) travels with the regenerate
+	// instruction and any older "Details for this post" fields as <anything_else>.
+	$anything = trim( implode( "\n", array_filter( array( $text( 'iseo_v3_anything_else', 1000 ), $text( 'custom_instruction', 500 ), implode( "\n", $details ) ) ) ) );
+	$anything = function_exists( 'mb_substr' ) ? mb_substr( $anything, 0, 1000 ) : substr( $anything, 0, 1000 );
 
 	$regulated = null;
 	if ( isset( $arr['iseo_v3_regulated_shown'] ) && '1' === $arr['iseo_v3_regulated_shown'] ) {
@@ -1122,6 +1344,16 @@ function improveseo_content_v3_generate_article( array $arr, $title ) {
 	if ( '' !== $cta_url && function_exists( 'improveseo_normalize_cta_url' ) ) {
 		$cta_url = improveseo_normalize_cta_url( $cta_url );
 	}
+	// FD11: the call to action sends the reader to the link, the phone, or both. Phone appears only
+	// if chosen.
+	$cta_mode  = isset( $arr['iseo_v3_cta_mode'] ) && in_array( $arr['iseo_v3_cta_mode'], array( 'link', 'phone', 'both' ), true ) ? $arr['iseo_v3_cta_mode'] : 'link';
+	$cta_phone = 'link' === $cta_mode ? '' : preg_replace( '/[^0-9+()\-.\s]/', '', $text( 'iseo_v3_cta_phone', 40 ) );
+	if ( 'phone' === $cta_mode ) {
+		$cta_url = '';
+	}
+	// FD11: description and stand-out are editable per post in step 2 (collapsed); this post uses
+	// what step 2 holds, never saved unless ticked in the save prompt.
+	$stand_out = isset( $arr['iseo_v3_stand_out'] ) ? $text( 'iseo_v3_stand_out', 600 ) : trim( (string) get_option( 'improveseo_business_stand_out', '' ) );
 	// G5: the wizard hides Witty for a regulated niche; a stored or forced "witty" is mapped too.
 	$tone = isset( $arr['content_type'] ) ? improveseo_v3_tone( (string) $arr['content_type'] ) : '';
 
@@ -1137,12 +1369,17 @@ function improveseo_content_v3_generate_article( array $arr, $title ) {
 		'tone'             => $tone,
 		'language'         => $text( 'content_lang', 40 ),
 		'business_name'    => trim( (string) get_option( 'improveseo_business_name', '' ) ) ? trim( (string) get_option( 'improveseo_business_name', '' ) ) : wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
-		'stand_out'        => trim( (string) get_option( 'improveseo_business_stand_out', '' ) ),
+		'stand_out'        => $stand_out,
+		// FD11: step 2's description for this post (the Planner had the saved one at Approve title).
+		'business_description' => isset( $arr['iseo_v3_business_description'] ) ? $text( 'iseo_v3_business_description', 1000 ) : '',
 		'business_pricing' => $pricing,
 		'cta_text'         => $text( 'call_to_action', 300 ),
 		'cta_url'          => $cta_url,
+		'cta_phone'        => $cta_phone,
 		'owner_answers'    => $answers,
 		'anything_else'    => $anything,
+		// RO7: the single wizard writes meta on "Approve Content" (improveseo_v3_meta).
+		'meta_on_approve'  => true,
 	);
 	$body = array_filter( $body, function ( $v ) {
 		return null !== $v && '' !== $v && array() !== $v;
@@ -1210,6 +1447,52 @@ function improveseo_content_v3_generate_article( array $arr, $title ) {
  * @param array $options The project options (ai_v3_proof_level, ai_v3_generation_id).
  * @return void
  */
+/**
+ * RO9: a project made by the v3 single wizard (its options carry the final proof level, written by
+ * the wizard at Submit). Its post is saved as a draft and opens in the editor.
+ *
+ * @param mixed $options Project options.
+ * @return bool
+ */
+function improveseo_v3_is_single_project( $options ) {
+	return is_array( $options ) && ! empty( $options['ai_v3_proof_level'] );
+}
+
+/**
+ * RO9: the projects page sends a freshly built v3 single project here (nonce'd); its draft post
+ * opens in the WordPress editor. Anything else goes back to the projects list.
+ */
+add_action( 'admin_init', 'improveseo_v3_open_built_post' );
+function improveseo_v3_open_built_post() {
+	// phpcs:disable WordPress.Security.NonceVerification.Recommended -- verified just below.
+	if ( ! isset( $_GET['iseo_v3_open_post'] ) ) {
+		return;
+	}
+	$project_id = absint( wp_unslash( $_GET['iseo_v3_open_post'] ) );
+	$nonce      = isset( $_GET['_iseo_nonce'] ) ? sanitize_text_field( wp_unslash( $_GET['_iseo_nonce'] ) ) : '';
+	// phpcs:enable WordPress.Security.NonceVerification.Recommended
+	$back = admin_url( 'admin.php?page=improveseo_projects&highlight=' . $project_id );
+	if ( ! $project_id || ! wp_verify_nonce( $nonce, 'iseo_v3_open_post_' . $project_id ) || ! current_user_can( 'edit_posts' ) ) {
+		wp_safe_redirect( $back );
+		exit;
+	}
+	$posts = get_posts( array(
+		'post_type'      => 'any',
+		'post_status'    => array( 'draft', 'publish', 'future', 'pending', 'private' ),
+		'posts_per_page' => 1,
+		'fields'         => 'ids',
+		'orderby'        => 'ID',
+		'order'          => 'DESC',
+		'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- one indexed lookup after a build.
+			array( 'key' => 'improveseo_project_id', 'value' => $project_id ),
+			array( 'key' => '_iseo_proof_level', 'compare' => 'EXISTS' ),
+		),
+	) );
+	$edit = $posts && current_user_can( 'edit_post', $posts[0] ) ? get_edit_post_link( $posts[0], 'raw' ) : '';
+	wp_safe_redirect( $edit ? $edit : $back );
+	exit;
+}
+
 function improveseo_save_v3_post_meta( $post_id, $options ) {
 	$post_id = absint( $post_id );
 	if ( ! $post_id || ! is_array( $options ) || empty( $options['ai_v3_proof_level'] ) ) {

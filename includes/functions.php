@@ -2251,6 +2251,52 @@ function improveseo_inject_faq_schema() {
 add_action( 'wp_head', 'improveseo_inject_faq_schema' );
 
 /**
+ * RO9 (Content v3, 23 Nov 2026): a post created by the v3 wizard carries the article's own search
+ * engine data: headline, description, author, dates and image, pointing back to the business as
+ * publisher. Computed at render time from the post as it is now, so edits in WordPress are always
+ * reflected. Only for posts with the v3 marker (_iseo_proof_level, written at Submit); v2 posts are
+ * untouched. Output is wp_json_encode()d; no user input is echoed raw.
+ */
+function improveseo_v3_article_schema( $post ) {
+    if ( ! $post || '' === (string) get_post_meta( $post->ID, '_iseo_proof_level', true ) ) {
+        return null;
+    }
+    $description = trim( (string) get_post_meta( $post->ID, 'improveseo_custom_description', true ) );
+    if ( '' === $description ) {
+        $description = wp_trim_words( wp_strip_all_tags( (string) $post->post_content ), 30, '' );
+    }
+    $business = trim( (string) get_option( 'improveseo_business_name', '' ) );
+    $schema   = array(
+        '@context'         => 'https://schema.org',
+        '@type'            => 'BlogPosting',
+        'headline'         => wp_strip_all_tags( get_the_title( $post ) ),
+        'description'      => $description,
+        // A draft has no GMT date yet: fall back to the post's local date.
+        'datePublished'    => get_post_time( 'c', true, $post ) ? get_post_time( 'c', true, $post ) : get_post_time( 'c', false, $post ),
+        'dateModified'     => get_post_modified_time( 'c', true, $post ) ? get_post_modified_time( 'c', true, $post ) : get_post_modified_time( 'c', false, $post ),
+        'mainEntityOfPage' => array( '@type' => 'WebPage', '@id' => get_permalink( $post ) ),
+        'author'           => array( '@type' => 'Person', 'name' => get_the_author_meta( 'display_name', $post->post_author ) ),
+        'publisher'        => array( '@type' => 'Organization', 'name' => '' !== $business ? $business : get_bloginfo( 'name' ), 'url' => home_url( '/' ) ),
+    );
+    $image = get_the_post_thumbnail_url( $post, 'full' );
+    if ( $image ) {
+        $schema['image'] = $image;
+    }
+    return $schema;
+}
+
+function improveseo_inject_v3_article_schema() {
+    if ( ! is_singular() ) {
+        return;
+    }
+    $schema = improveseo_v3_article_schema( get_post() );
+    if ( $schema ) {
+        echo "\n" . '<script type="application/ld+json">' . wp_json_encode( $schema, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ) . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- wp_json_encode with JSON_HEX_TAG cannot close the script tag.
+    }
+}
+add_action( 'wp_head', 'improveseo_inject_v3_article_schema' );
+
+/**
  * Normalise the FAQ markup of ImproveSEO posts as they render on the front end.
  *
  * Newly generated content is already normalised at the generation seam (createAIpost2 /

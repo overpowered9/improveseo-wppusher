@@ -403,6 +403,9 @@ if (isset($_GET['post_preview']) && $_GET['post_preview'] == 'true' && isset($_G
 							jQuery(".show_loading h1").html("Exporting posts. Please wait");
 							jQuery(".show_loading h2").html("");
 							window.location.href = export_url + ids + '&noheader=true';
+						} else if (window.iseoV3OpenAfterBuild) {
+							// RO9: open the v3 post (saved as a draft) in the editor.
+							window.location.href = window.iseoV3OpenAfterBuild;
 						} else {
 							setTimeout(function () {
 								jQuery('.show_loading').css("display", "none");
@@ -450,7 +453,8 @@ if (isset($_GET['post_preview']) && $_GET['post_preview'] == 'true' && isset($_G
 					}
 				}
 				if (max_iterations == data) {
-					window.location.href = new_location;
+					// RO9: a v3 single-wizard post (saved as a draft) opens in the editor.
+					window.location.href = window.iseoV3OpenAfterBuild ? window.iseoV3OpenAfterBuild : new_location;
 				} else {
 					location.reload(true);
 				}
@@ -638,7 +642,20 @@ if (isset($_GET['post_preview']) && $_GET['post_preview'] == 'true' && isset($_G
 }
 
 
-if (isset($_GET['create_build_id'])) { ?>
+if (isset($_GET['create_build_id']) || isset($_GET['build_posts_id'])) { ?>
+	<?php
+	// RO9 (Content v3): a v3 single-wizard project opens its draft post in the editor once built
+	// (the single wizard's Submit arrives with build_posts_id; a new project with create_build_id).
+	$iseo_v3_build_id = intval( isset( $_GET['create_build_id'] ) ? $_GET['create_build_id'] : $_GET['build_posts_id'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- display only; the open step verifies its own nonce.
+	$iseo_v3_build    = ( new \ImproveSEO\Models\Task() )->find( $iseo_v3_build_id );
+	if ( $iseo_v3_build && function_exists( 'improveseo_v3_is_single_project' ) && improveseo_v3_is_single_project( $iseo_v3_build->options ) ) :
+		?>
+	<script type='text/javascript'>
+		window.iseoV3OpenAfterBuild = <?php echo wp_json_encode( add_query_arg( array( 'iseo_v3_open_post' => $iseo_v3_build_id, '_iseo_nonce' => wp_create_nonce( 'iseo_v3_open_post_' . $iseo_v3_build_id ) ), admin_url( 'admin.php?page=improveseo_projects' ) ) ); ?>;
+	</script>
+	<?php endif; ?>
+<?php } ?>
+<?php if (isset($_GET['create_build_id'])) { ?>
 
 	<script type='text/javascript'>
 		build_project(<?php echo  intval($_GET['create_build_id']) ?>);
