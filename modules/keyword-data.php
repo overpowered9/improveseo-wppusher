@@ -67,6 +67,10 @@ function improveseo_keyword_data_error_message( $status, $code, $message ) {
 	if ( 402 === $status ) {
 		return $message ? $message : __( 'Not enough credits for keyword data.', 'improveseo' );
 	}
+	// Keyword Finder (D13): the site has used today's searches. Checked before the generic 429.
+	if ( 'KEYWORD_FINDER_DAILY_LIMIT_REACHED' === $code ) {
+		return __( 'You\'ve used today\'s keyword searches for this site. You can search again tomorrow.', 'improveseo' );
+	}
 	if ( 429 === $status ) {
 		return __( 'Too many keyword data requests. Please wait a minute and try again.', 'improveseo' );
 	}
@@ -98,11 +102,14 @@ function improveseo_keyword_data_error_message( $status, $code, $message ) {
  * @param bool   $is_not_connected OUT. True only on a real 401/403.
  * @param int    $timeout          Seconds. 20 by default: the server itself gives the provider
  *                                 8 s, so anything much longer only delays the error.
+ * @param string $code             OUT. The server's `code` field on failure, '' otherwise (added for
+ *                                 the Keyword Finder's daily limit; optional for every caller).
  * @return array|null Decoded JSON (with success:true) or null on any failure.
  */
-function improveseo_keyword_data_request( $path, array $body, &$error = null, &$is_not_connected = null, $timeout = 20 ) {
+function improveseo_keyword_data_request( $path, array $body, &$error = null, &$is_not_connected = null, $timeout = 20, &$code = null ) {
 	$error            = '';
 	$is_not_connected = false;
+	$code             = '';
 
 	$api_key   = get_option( 'improveseo_api_key' );
 	$site_code = get_option( 'improveseo_site_code' );

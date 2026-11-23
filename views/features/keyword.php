@@ -51,6 +51,53 @@ input.sw-save-search-results.keyword_save_result_btn:hover {
 
             </ul>
         </div>
+        <?php
+        // Keyword Finder (user view; modules/keyword-finder.php, assets/js/keyword-finder.js).
+        // Keyword, verdict, one-line reason and "Write this post"; no volume, score or cost.
+        if ( function_exists( 'improveseo_keyword_finder_enabled' ) && improveseo_keyword_finder_enabled() ) :
+            $iseo_kf_towns = improveseo_keyword_finder_towns();
+            ?>
+        <div class="improve-seo-form-box iseo-kf" id="iseo-kf">
+            <div class="iseo-kf-intro">
+                <h2 class="iseo-kf-title"><?php esc_html_e( 'Keyword Finder', 'improveseo' ); ?></h2>
+                <p class="iseo-kf-sub"><?php esc_html_e( 'Post ideas your customers search for, with a verdict on each.', 'improveseo' ); ?></p>
+            </div>
+            <form class="iseo-kf-form" onsubmit="return false;">
+                <div class="iseo-kf-field iseo-kf-field--seed">
+                    <label for="iseo-kf-seed"><?php esc_html_e( 'Keyword', 'improveseo' ); ?></label>
+                    <input type="text" id="iseo-kf-seed" maxlength="200" placeholder="<?php esc_attr_e( 'e.g. your main service', 'improveseo' ); ?>">
+                </div>
+                <div class="iseo-kf-field">
+                    <label for="iseo-kf-town"><?php esc_html_e( 'Where', 'improveseo' ); ?></label>
+                    <select id="iseo-kf-town">
+                        <?php foreach ( $iseo_kf_towns as $iseo_kf_town ) : ?>
+                            <option value="<?php echo esc_attr( $iseo_kf_town ); ?>"><?php echo esc_html( $iseo_kf_town ); ?></option>
+                        <?php endforeach; ?>
+                        <option value=""><?php esc_html_e( 'Nationwide', 'improveseo' ); ?></option>
+                    </select>
+                </div>
+                <div class="iseo-kf-field iseo-kf-field--go">
+                    <button type="button" id="iseo-kf-go" class="iseo-kf-go"><?php esc_html_e( 'Find keywords', 'improveseo' ); ?></button>
+                </div>
+            </form>
+            <p class="iseo-kf-left" aria-live="polite" hidden></p>
+            <div class="iseo-kf-state" role="status" hidden></div>
+            <div class="iseo-kf-results" hidden>
+                <div class="iseo-kf-head">
+                    <p class="iseo-kf-heading"></p>
+                    <div class="iseo-kf-toolbar">
+                        <span class="iseo-kf-count" aria-live="polite"></span>
+                        <button type="button" class="iseo-kf-save" disabled><?php esc_html_e( 'Save as keyword list', 'improveseo' ); ?></button>
+                        <button type="button" class="iseo-kf-bulk" disabled><?php esc_html_e( 'Create bulk project', 'improveseo' ); ?></button>
+                    </div>
+                </div>
+                <p class="iseo-kf-note" hidden></p>
+                <div class="iseo-kf-wrap"></div>
+                <div class="iseo-kf-tip" hidden></div>
+            </div>
+        </div>
+        <h2 class="iseo-kf-or"><?php esc_html_e( 'Keyword Generator (AI ideas)', 'improveseo' ); ?></h2>
+        <?php endif; ?>
         <div class="improve-seo-form-box" style="padding-bottom: 0;">
             <form class="improve-seo-form-global">
                 <div class="seo-form-field">
