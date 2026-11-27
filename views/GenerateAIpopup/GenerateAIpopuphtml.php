@@ -901,7 +901,7 @@ global $ai_modal_type;
                             'dental' => 'dental', 'dentist' => 'dental', 'orthodont' => 'dental',
                             'medical' => 'medical', 'clinic' => 'medical',
                             'wellness' => 'wellness', 'chiropract' => 'wellness', 'massage' => 'wellness',
-                            'fitness' => 'fitness', 'personal train' => 'fitness', 'gym' => 'fitness',
+                            'fitness' => 'fitness', 'personal train' => 'fitness', 'gym' => 'fitness', 'yoga' => 'fitness',
                             'beauty' => 'beauty', 'salon' => 'beauty', ' spa' => 'beauty',
                             'vet' => 'pet_services', 'pet ' => 'pet_services',
                             'auto repair' => 'auto_repair', 'body shop' => 'auto_repair', 'automotive' => 'auto_repair',
@@ -941,7 +941,7 @@ global $ai_modal_type;
                                 'dental' => 'Dental / Orthodontics',
                                 'medical' => 'Medical / Health Clinic',
                                 'wellness' => 'Wellness / Chiropractic / Massage',
-                                'fitness' => 'Fitness / Personal Training',
+                                'fitness' => 'Fitness / Yoga / Personal Training',
                                 'beauty' => 'Beauty / Salon / Spa',
                                 'pet_services' => 'Pet Services / Vet',
                                 'auto_repair' => 'Auto Repair / Body Shop',
@@ -1267,6 +1267,7 @@ global $ai_modal_type;
                     // example") are gone under v3; the Planner's questions replace them.
                     $iseo_v3_desc  = trim( (string) get_option( 'improveseo_business_description', '' ) );
                     $iseo_v3_stand = trim( (string) get_option( 'improveseo_business_stand_out', '' ) );
+                    $iseo_v3_proof = trim( (string) get_option( 'improveseo_business_proof', '' ) );
                     ?>
                     <details class="seo-form-field iseo-v3-collapsed" id="iseo_v3_desc_wrap">
                         <summary style="cursor:pointer;font-weight:600;"><?php esc_html_e( 'Business description', 'improveseo' ); ?>
@@ -1279,6 +1280,14 @@ global $ai_modal_type;
                             <span style="font-weight:normal;color:#6b7280;"><?php echo '' !== $iseo_v3_stand ? esc_html( wp_trim_words( $iseo_v3_stand, 10 ) ) : esc_html__( '(not set)', 'improveseo' ); ?></span></summary>
                         <textarea class="form-control" id="iseo_v3_stand_out" name="iseo_v3_stand_out" rows="3" maxlength="600"
                             data-saved="<?php echo esc_attr( $iseo_v3_stand ); ?>"><?php echo esc_textarea( $iseo_v3_stand ); ?></textarea>
+                    </details>
+                    <?php // 11.1 (23 Nov 2026): "Proof you can back up", editable for this post like stand-out. ?>
+                    <details class="seo-form-field iseo-v3-collapsed" id="iseo_v3_proof_wrap">
+                        <summary style="cursor:pointer;font-weight:600;"><?php esc_html_e( 'Proof you can back up', 'improveseo' ); ?>
+                            <span style="font-weight:normal;color:#6b7280;"><?php echo '' !== $iseo_v3_proof ? esc_html( wp_trim_words( $iseo_v3_proof, 10 ) ) : esc_html__( '(not set)', 'improveseo' ); ?></span></summary>
+                        <textarea class="form-control" id="iseo_v3_proof" name="iseo_v3_proof" rows="3" maxlength="600"
+                            placeholder="<?php esc_attr_e( 'Years, licences, registrations. The post claims experience only from here.', 'improveseo' ); ?>"
+                            data-saved="<?php echo esc_attr( $iseo_v3_proof ); ?>"><?php echo esc_textarea( $iseo_v3_proof ); ?></textarea>
                     </details>
                     <div class="seo-form-field">
                         <label for="iseo_v3_anything_else"><?php esc_html_e( 'Anything else to include for this post (optional)', 'improveseo' ); ?></label>
@@ -1501,6 +1510,8 @@ global $ai_modal_type;
                             <div class="iseo-preview-main">
                                 <!-- Collapsed preview: shows the top of the article and fades out. Click it
                                      (or the button below) to open the full content in a new tab. -->
+                                <?php // 11.2 / R4 (23 Nov 2026): how many owner answers the article used, and what Repair could not fix. ?>
+                                <div id="iseo_v3_step4_notes" class="iseo-v3-step4-notes" style="display:none;margin:0 0 10px;padding:10px 12px;border:1px solid #dbe3ef;border-radius:6px;background:#f6f8fb;font-size:13px;" role="status" aria-live="polite"></div>
                                 <div class="iseo-preview-collapse" onclick="iseoOpenFullPreview()"
                                     title="Open the full preview in a new tab">
                                     <div id="showmydataindiv1" name="showmydataindiv1"

@@ -755,7 +755,14 @@ function improveseo_content_v3_enqueue() {
 			'planFailed'        => __( 'We couldn\'t plan the article this time. Please try again.', 'improveseo' ),
 			'planFailedHeading' => __( 'Planning failed', 'improveseo' ),
 			'titleNotesHeading' => __( 'About your title', 'improveseo' ),
-			'ownerHeading'      => __( 'A quick question for you (optional, makes the post more specific)', 'improveseo' ),
+			'ownerHeading'      => __( 'A few quick questions for you (optional, they make the post yours)', 'improveseo' ),
+			// 11.3 (23 Nov): the top 5 of the Planner's up to 10 questions; "Different question" swaps
+			// in the next one (no extra call) and is greyed out when the list runs out.
+			'differentQuestion' => __( 'Different question', 'improveseo' ),
+			'noMoreQuestions'   => __( 'No more questions', 'improveseo' ),
+			/* translators: 1: answers the article uses, 2: answers given. */
+			'answersUsed'       => __( 'The article uses %1$s of your %2$s answers.', 'improveseo' ),
+			'notFixedTitle'     => __( 'Worth knowing about this article', 'improveseo' ),
 			'ownerPlaceholder'  => __( 'Your answer, in a few words', 'improveseo' ),
 			/* translators: %1$s: what the topic involves, e.g. "medical treatment". */
 			'regulatedTopic'    => __( 'This topic involves %1$s, so this article uses stricter sourcing. Keep this, or turn it off for this post.', 'improveseo' ),
@@ -804,6 +811,7 @@ function improveseo_content_v3_enqueue() {
 			'labelPov'          => __( 'How the business refers to itself', 'improveseo' ),
 			'labelDescription'  => __( 'Business description', 'improveseo' ),
 			'labelStandOut'     => __( 'What makes the business stand out', 'improveseo' ),
+			'labelProof'        => __( 'Proof you can back up', 'improveseo' ),
 			'metaWriting'       => __( 'Writing the meta title and description...', 'improveseo' ),
 			'metaWritingMsg'    => __( 'Written from the article you approved.', 'improveseo' ),
 			'metaFailed'        => __( 'We could not write the meta title and description this time. You can type them on this step.', 'improveseo' ),
@@ -859,6 +867,10 @@ function improveseo_ajax_v3_approve_title() {
 	if ( '' !== $description ) {
 		$body['business_description'] = $description;
 	}
+	// 5.2 / 11.1 (23 Nov): the Planner ties body questions to what makes the business stand out and
+	// to the proof it can back up (Business details).
+	$body['stand_out'] = trim( (string) get_option( 'improveseo_business_stand_out', '' ) );
+	$body['proof']     = improveseo_business_proof();
 	$ideal_client = improveseo_v3_wizard_value( 'ideal_client', 'improveseo_business_ideal_client', 300 );
 	if ( '' !== $ideal_client ) {
 		$body['ideal_client'] = $ideal_client;
@@ -885,9 +897,10 @@ function improveseo_ajax_v3_approve_title() {
 
 	$types = array( 'cost', 'decision', 'question', 'topic' );
 	$sizes = array( 'small', 'medium', 'large' );
+	// 5.1 / 11.3 (23 Nov): up to 10 questions, most useful first; step 2 shows the top 5.
 	$owner = array();
 	foreach ( (array) ( isset( $plan['owner_questions'] ) ? $plan['owner_questions'] : array() ) as $q ) {
-		if ( is_string( $q ) && '' !== trim( $q ) && count( $owner ) < 2 ) {
+		if ( is_string( $q ) && '' !== trim( $q ) && count( $owner ) < 10 ) {
 			$owner[] = sanitize_text_field( $q );
 		}
 	}
@@ -984,6 +997,10 @@ function improveseo_ajax_v3_save_details() {
 				break;
 			case 'stand_out':
 				update_option( 'improveseo_business_stand_out', improveseo_sanitize_business_long_text( $value ) );
+				$saved[] = $field;
+				break;
+			case 'proof':
+				update_option( 'improveseo_business_proof', improveseo_sanitize_business_long_text( $value ) );
 				$saved[] = $field;
 				break;
 			case 'point_of_view':
@@ -1307,7 +1324,8 @@ function improveseo_content_v3_generate_article( array $arr, $title ) {
 	$replies   = isset( $arr['iseo_v3_owner_a'] ) && is_array( $arr['iseo_v3_owner_a'] ) ? $arr['iseo_v3_owner_a'] : array();
 	foreach ( $questions as $i => $q ) {
 		$a = isset( $replies[ $i ] ) ? trim( sanitize_textarea_field( wp_unslash( (string) $replies[ $i ] ) ) ) : '';
-		if ( '' !== $a && count( $answers ) < 2 ) {
+		// 11.2 (23 Nov): up to 5 answers; the server numbers them O1… in this order.
+		if ( '' !== $a && count( $answers ) < 5 ) {
 			$answers[] = array( 'question' => sanitize_text_field( wp_unslash( (string) $q ) ), 'answer' => $a );
 		}
 	}
@@ -1354,6 +1372,8 @@ function improveseo_content_v3_generate_article( array $arr, $title ) {
 	// FD11: description and stand-out are editable per post in step 2 (collapsed); this post uses
 	// what step 2 holds, never saved unless ticked in the save prompt.
 	$stand_out = isset( $arr['iseo_v3_stand_out'] ) ? $text( 'iseo_v3_stand_out', 600 ) : trim( (string) get_option( 'improveseo_business_stand_out', '' ) );
+	// 11.1 (23 Nov): "Proof you can back up", editable per post in step 2 like stand-out.
+	$proof = isset( $arr['iseo_v3_proof'] ) ? $text( 'iseo_v3_proof', 600 ) : improveseo_business_proof();
 	// G5: the wizard hides Witty for a regulated niche; a stored or forced "witty" is mapped too.
 	$tone = isset( $arr['content_type'] ) ? improveseo_v3_tone( (string) $arr['content_type'] ) : '';
 
@@ -1370,6 +1390,9 @@ function improveseo_content_v3_generate_article( array $arr, $title ) {
 		'language'         => $text( 'content_lang', 40 ),
 		'business_name'    => trim( (string) get_option( 'improveseo_business_name', '' ) ) ? trim( (string) get_option( 'improveseo_business_name', '' ) ) : wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
 		'stand_out'        => $stand_out,
+		'proof'            => $proof,
+		// 6.1 (23 Nov): the site's table of contents setting.
+		'toc_pref'         => improveseo_v3_toc_pref(),
 		// FD11: step 2's description for this post (the Planner had the saved one at Approve title).
 		'business_description' => isset( $arr['iseo_v3_business_description'] ) ? $text( 'iseo_v3_business_description', 1000 ) : '',
 		'business_pricing' => $pricing,
@@ -1436,8 +1459,77 @@ function improveseo_content_v3_generate_article( array $arr, $title ) {
 			'proof_level'   => isset( $d['proof_level'] ) && 'regulated' === $d['proof_level'] ? 'regulated' : 'standard',
 			'needs_review'  => ! empty( $d['needs_review'] ),
 			'issues'        => $issues,
+			// 11.2 / R4 (23 Nov): for step 4, which answers the article used and what Repair could
+			// not fix, in the server's plain words.
+			'owner_answers' => improveseo_v3_owner_answers_used( $d ),
+			'not_fixed'     => improveseo_v3_not_fixed_messages( $d ),
 		),
 	);
+}
+
+/**
+ * 11.2: the owner answers the article used ("O1", "O3"…) and how many were given.
+ *
+ * @param array $d The article response's data.
+ * @return array{used: string[], given: int}
+ */
+function improveseo_v3_owner_answers_used( array $d ) {
+	$oa   = isset( $d['owner_answers'] ) && is_array( $d['owner_answers'] ) ? $d['owner_answers'] : array();
+	$used = array();
+	foreach ( (array) ( isset( $oa['used'] ) ? $oa['used'] : array() ) as $id ) {
+		if ( is_string( $id ) && preg_match( '/^O\d{1,2}$/', $id ) ) {
+			$used[] = $id;
+		}
+	}
+	return array( 'used' => array_values( array_unique( $used ) ), 'given' => isset( $oa['given'] ) ? absint( $oa['given'] ) : 0 );
+}
+
+/**
+ * R4: Repair's not_fixed, as the plain-word messages the server wrote for step 4.
+ *
+ * @param array $d The article response's data.
+ * @return string[]
+ */
+function improveseo_v3_not_fixed_messages( array $d ) {
+	$repair = isset( $d['repair'] ) && is_array( $d['repair'] ) ? $d['repair'] : array();
+	$out    = array();
+	foreach ( (array) ( isset( $repair['not_fixed'] ) ? $repair['not_fixed'] : array() ) as $item ) {
+		if ( is_array( $item ) && ! empty( $item['message'] ) && is_string( $item['message'] ) ) {
+			$out[] = sanitize_text_field( $item['message'] );
+		}
+	}
+	return array_slice( array_values( array_unique( $out ) ), 0, 5 );
+}
+
+/**
+ * 11.1: "Proof you can back up" (Business details).
+ *
+ * @return string
+ */
+function improveseo_business_proof() {
+	return trim( (string) get_option( 'improveseo_business_proof', '' ) );
+}
+
+/**
+ * 6.1: the site's table of contents setting, auto (the default), include or omit.
+ *
+ * @return string
+ */
+function improveseo_v3_toc_pref() {
+	$prefs = get_option( 'improveseo_content_v3_site_blueprint_prefs', array() );
+	$toc   = is_array( $prefs ) && isset( $prefs['toc'] ) ? (string) $prefs['toc'] : 'auto';
+	return in_array( $toc, array( 'auto', 'include', 'omit' ), true ) ? $toc : 'auto';
+}
+
+/**
+ * Sanitizes the site's blueprint preferences (6.1): today only the table of contents.
+ *
+ * @param mixed $value Raw value.
+ * @return array{toc: string}
+ */
+function improveseo_sanitize_v3_blueprint_prefs( $value ) {
+	$toc = is_array( $value ) && isset( $value['toc'] ) ? sanitize_key( (string) $value['toc'] ) : 'auto';
+	return array( 'toc' => in_array( $toc, array( 'auto', 'include', 'omit' ), true ) ? $toc : 'auto' );
 }
 
 /**
@@ -1982,6 +2074,11 @@ function improveseo_bulk_v3_article( $task, $title ) {
 
 	$approve          = improveseo_bulk_v3_common( $task );
 	$approve['title'] = $title;
+	// 5.2 / 11.1 (23 Nov): the Planner gets stand-out and proof from Business details, as in the wizard.
+	$approve = array_merge( $approve, array_filter( array(
+		'stand_out' => trim( (string) get_option( 'improveseo_business_stand_out', '' ) ),
+		'proof'     => improveseo_business_proof(),
+	) ) );
 	$approve['bulk_batch'] = 'bulk_' . absint( $task->bulktask_id );
 	if ( function_exists( 'improveseo_v3_step_fields' ) ) {
 		$approve = array_merge( $approve, improveseo_v3_step_fields( 'planner' ) );
@@ -2006,6 +2103,9 @@ function improveseo_bulk_v3_article( $task, $title ) {
 			'language'      => isset( $task->content_lang ) ? sanitize_text_field( (string) $task->content_lang ) : '',
 			'business_name' => trim( (string) get_option( 'improveseo_business_name', '' ) ) ? trim( (string) get_option( 'improveseo_business_name', '' ) ) : wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ),
 			'stand_out'     => trim( (string) get_option( 'improveseo_business_stand_out', '' ) ),
+			// 11.1 and 6.1 (23 Nov): proof and the table of contents setting, as in the wizard.
+			'proof'         => improveseo_business_proof(),
+			'toc_pref'      => improveseo_v3_toc_pref(),
 			'cta_text'      => isset( $cta['text'] ) ? (string) $cta['text'] : '',
 			'cta_url'       => isset( $cta['url'] ) ? (string) $cta['url'] : '',
 			'anything_else' => isset( $task->details_to_include ) ? sanitize_textarea_field( (string) $task->details_to_include ) : '',

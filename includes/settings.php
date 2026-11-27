@@ -57,6 +57,9 @@ function improveseo_init_settings() {
 	register_setting('improveseo_business_settings', 'improveseo_business_description',  array( 'sanitize_callback' => 'improveseo_sanitize_business_long_text', 'default' => '' ));
 	register_setting('improveseo_business_settings', 'improveseo_business_ideal_client', array( 'sanitize_callback' => 'improveseo_sanitize_business_long_text', 'default' => '' ));
 	register_setting('improveseo_business_settings', 'improveseo_business_stand_out',    array( 'sanitize_callback' => 'improveseo_sanitize_business_long_text', 'default' => '' ));
+	// 11.1 (23 Nov 2026): "Proof you can back up" — what a post may claim about experience or track
+	// record (Planner, Writer, Cleanup and Repair get it as <proof>).
+	register_setting('improveseo_business_settings', 'improveseo_business_proof',        array( 'sanitize_callback' => 'improveseo_sanitize_business_long_text', 'default' => '' ));
 
 	// Featured image toggles
 	// NOTE: these live in their own settings group because they are saved from a
@@ -71,6 +74,9 @@ function improveseo_init_settings() {
 	// Content v3 keyword data (beta). OFF by default; when off every generation request is
 	// exactly what it was before (modules/keyword-data.php, improveseo_v3_keyword_data_enabled()).
 	register_setting('improveseo_feature_settings', 'improveseo_v3_keyword_data',          array( 'sanitize_callback' => 'absint', 'default' => 0 ));
+	// 6.1 (23 Nov 2026): the site's Content v3 blueprint preferences; today the table of contents
+	// (auto | include | omit), sent as toc_pref with every v3 article.
+	register_setting('improveseo_feature_settings', 'improveseo_content_v3_site_blueprint_prefs', array( 'sanitize_callback' => 'improveseo_sanitize_v3_blueprint_prefs', 'default' => array( 'toc' => 'auto' ) ));
 	// "Use Content v3". OFF by default; v2 stays the generator until both this and the server's
 	// CONTENT_V3_ENABLED are on (modules/content-v3.php).
 	register_setting('improveseo_feature_settings', 'improveseo_content_v3',               array( 'sanitize_callback' => 'absint', 'default' => 0 ));

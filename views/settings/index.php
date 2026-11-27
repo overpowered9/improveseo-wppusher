@@ -393,6 +393,12 @@ $iseo_saved_pill = '<span class="iseo-save-status" role="status" data-autohide="
                             </div>
 
                             <div class="iseo-field-group">
+                                <label class="iseo-label" for="iseo_business_proof"><?php esc_html_e( 'Proof you can back up', 'improveseo' ); ?></label>
+                                <textarea id="iseo_business_proof" class="iseo-input" rows="2" maxlength="600" name="improveseo_business_proof" placeholder="<?php esc_attr_e( 'e.g. Teaching since 2011. Licensed in New Mexico. 500-hour Yoga Alliance registration.', 'improveseo' ); ?>"><?php echo esc_textarea( (string) get_option( 'improveseo_business_proof', '' ) ); ?></textarea>
+                                <span class="iseo-helper-text"><?php esc_html_e( 'Years, licences, registrations, awards. A post claims experience or a track record only from here.', 'improveseo' ); ?></span>
+                            </div>
+
+                            <div class="iseo-field-group">
                                 <label class="iseo-label" for="iseo_business_service">Main Service or Topic</label>
                                 <input type="text" id="iseo_business_service" class="iseo-input" placeholder="e.g. Plumbing, Wedding Photography, Digital Marketing" name="improveseo_business_service" value="<?php echo esc_attr( get_option('improveseo_business_service', '') ); ?>">
                                 <span class="iseo-helper-text">Used as the default keyword seed for AI article generation</span>
@@ -532,6 +538,19 @@ $iseo_saved_pill = '<span class="iseo-save-status" role="status" data-autohide="
                                         <span class="iseo-toggle-track"></span>
                                     </label>
                                 </div>
+                                <?php // 6.1 (23 Nov 2026): the table of contents for Content v3 posts. Same auto-save. ?>
+                                <div class="iseo-toggle-row">
+                                    <div class="iseo-toggle-info">
+                                        <label class="iseo-toggle-label" for="iseo_v3_toc"><?php esc_html_e( 'Table of contents', 'improveseo' ); ?></label>
+                                        <span class="iseo-toggle-desc"><?php esc_html_e( 'For Content v3 posts. Auto adds one to Medium and Large posts.', 'improveseo' ); ?></span>
+                                    </div>
+                                    <?php $iseo_v3_toc = function_exists( 'improveseo_v3_toc_pref' ) ? improveseo_v3_toc_pref() : 'auto'; ?>
+                                    <select id="iseo_v3_toc" class="iseo-input" style="max-width:160px;">
+                                        <option value="auto" <?php selected( $iseo_v3_toc, 'auto' ); ?>><?php esc_html_e( 'Auto', 'improveseo' ); ?></option>
+                                        <option value="include" <?php selected( $iseo_v3_toc, 'include' ); ?>><?php esc_html_e( 'Include', 'improveseo' ); ?></option>
+                                        <option value="omit" <?php selected( $iseo_v3_toc, 'omit' ); ?>><?php esc_html_e( 'Omit', 'improveseo' ); ?></option>
+                                    </select>
+                                </div>
                             </div><!-- .iseo-toggle-group-v3 -->
 
                         </div>
@@ -653,6 +672,8 @@ document.addEventListener('DOMContentLoaded', function() {
             if (v3kw) { data.append('v3_keyword_data', v3kw.checked ? '1' : '0'); }
             var v3 = document.getElementById('iseo_content_v3');
             if (v3) { data.append('content_v3', v3.checked ? '1' : '0'); }
+            var v3toc = document.getElementById('iseo_v3_toc');
+            if (v3toc) { data.append('v3_toc', v3toc.value); }
             showToggleStatus('Saving…', 'busy');
             fetch('<?php echo esc_url( admin_url("admin-ajax.php") ); ?>', { method: 'POST', body: data })
                 .then(function(r) { return r.json(); })
@@ -687,6 +708,8 @@ document.addEventListener('DOMContentLoaded', function() {
         if (v3kwToggle) { v3kwToggle.addEventListener('change', saveFeatureToggles); }
         var v3Toggle = document.getElementById('iseo_content_v3');
         if (v3Toggle) { v3Toggle.addEventListener('change', saveFeatureToggles); }
+        var v3TocSelect = document.getElementById('iseo_v3_toc');
+        if (v3TocSelect) { v3TocSelect.addEventListener('change', saveFeatureToggles); }
     })();
 
     // Build the connection-test status panel — mirrors the dashboard's plan/credit view.

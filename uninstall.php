@@ -36,7 +36,9 @@ $improveseo_v3_options = array(
 	'improveseo_business_pov',
 	'improveseo_business_reach',
 	'improveseo_business_stand_out',
+	'improveseo_business_proof',
 	'improveseo_business_towns',
+	'improveseo_content_v3_site_blueprint_prefs',
 );
 foreach ( $improveseo_v3_options as $improveseo_option ) {
 	delete_option( $improveseo_option );

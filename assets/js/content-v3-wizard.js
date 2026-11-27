@@ -322,6 +322,51 @@
     return ({ cost: t.typeCost, decision: t.typeDecision, question: t.typeQuestion, topic: t.typeTopic })[type] || type;
   }
 
+  /**
+   * Step 2 (11.3, 23 Nov): the top 5 of the Planner's up to 10 questions, most useful first. Each
+   * row's "Different question" swaps in the next unused question from the same list (no extra call)
+   * and clears that answer; when the list runs out every button is greyed out. Optional, not saved.
+   */
+  var OWNER_SHOWN = 5;
+  function renderOwnerQuestions(all) {
+    var pool = (all || []).filter(function (q) { return typeof q === 'string' && q.trim(); });
+    var next = Math.min(OWNER_SHOWN, pool.length);
+    var $q = $('#iseo_v3_owner_questions').empty();
+    if (!pool.length) {
+      return;
+    }
+    $q.append($('<p style="margin:0 0 6px;font-weight:600;"></p>').text(t.ownerHeading || ''));
+    function syncButtons() {
+      var done = next >= pool.length;
+      $q.find('.iseo-v3-owner-swap').prop('disabled', done).attr('aria-disabled', done ? 'true' : 'false')
+        .attr('title', done ? (t.noMoreQuestions || '') : '').css('opacity', done ? 0.5 : 1);
+    }
+    pool.slice(0, next).forEach(function (question, i) {
+      var id = 'iseo_v3_owner_answer_' + i;
+      var $field = $('<div class="seo-form-field iseo-v3-owner-q"></div>');
+      var $label = $('<label></label>').attr('for', id).text(question);
+      // Named so the wizard form carries them to the article request (iseo_v3_owner_q[] / _a[]).
+      var $hidden = $('<input type="hidden" name="iseo_v3_owner_q[]">').val(question);
+      var $answer = $('<textarea class="form-control" rows="2" maxlength="600" name="iseo_v3_owner_a[]"></textarea>')
+        .attr('id', id).attr('data-question', question).attr('placeholder', t.ownerPlaceholder || '');
+      var $swap = $('<button type="button" class="button button-small iseo-v3-owner-swap" style="margin-top:4px;"></button>').text(t.differentQuestion || 'Different question');
+      $swap.on('click', function () {
+        if (next >= pool.length) {
+          return;
+        }
+        var q = pool[next];
+        next += 1;
+        $label.text(q);
+        $hidden.val(q);
+        $answer.val('').attr('data-question', q);
+        syncButtons();
+      });
+      $field.append($label, $hidden, $answer, $swap);
+      $q.append($field);
+    });
+    syncButtons();
+  }
+
   function renderPlan(d) {
     var plan = d.plan || {};
     var type = plan.article_type || 'topic';
@@ -332,20 +377,7 @@
     $('#iseo_v3_size_reason').text(plan.size_reason || '');
     renderSizeFix(plan.minimum_size || 'small', d.title || approvedTitle());
 
-    // Step 2: up to two questions from the Planner (optional, not saved).
-    var $q = $('#iseo_v3_owner_questions').empty();
-    (plan.owner_questions || []).forEach(function (question, i) {
-      var id = 'iseo_v3_owner_answer_' + i;
-      var $field = $('<div class="seo-form-field iseo-v3-owner-q"></div>');
-      $field.append($('<label></label>').attr('for', id).text(question));
-      // Named so the wizard form carries them to the article request (iseo_v3_owner_q[] / _a[]).
-      $field.append($('<input type="hidden" name="iseo_v3_owner_q[]">').val(question));
-      $field.append($('<textarea class="form-control" rows="2" maxlength="600" name="iseo_v3_owner_a[]"></textarea>').attr('id', id).attr('data-question', question).attr('placeholder', t.ownerPlaceholder || ''));
-      $q.append($field);
-    });
-    if ((plan.owner_questions || []).length) {
-      $q.prepend($('<p style="margin:0 0 6px;font-weight:600;"></p>').text(t.ownerHeading || ''));
-    }
+    renderOwnerQuestions(plan.owner_questions || []);
 
     // FD8: Keep / Turn off for a post-level suggestion. Not shown for a business confirmed as
     // Regulated: the business level applies (the article request then sends no override).
@@ -592,6 +624,7 @@
               if (ticked.ideal_client !== undefined) { $('#iseo_v3_ideal_client').attr('data-saved', ticked.ideal_client); }
               if (ticked.business_description !== undefined) { $('#iseo_v3_business_description').attr('data-saved', ticked.business_description); }
               if (ticked.stand_out !== undefined) { $('#iseo_v3_stand_out').attr('data-saved', ticked.stand_out); }
+              if (ticked.proof !== undefined) { $('#iseo_v3_proof').attr('data-saved', ticked.proof); }
               if (ticked.point_of_view !== undefined) { cfg.pov = ticked.point_of_view; }
             }
             return true;
@@ -621,7 +654,7 @@
     if ($pov.length && $pov.val() && $pov.val() !== cfg.pov) {
       out.push({ key: 'point_of_view', label: t.labelPov, value: $pov.val(), display: $pov.find('option:selected').text() });
     }
-    [['#iseo_v3_business_description', 'business_description', t.labelDescription], ['#iseo_v3_stand_out', 'stand_out', t.labelStandOut]].forEach(function (f) {
+    [['#iseo_v3_business_description', 'business_description', t.labelDescription], ['#iseo_v3_stand_out', 'stand_out', t.labelStandOut], ['#iseo_v3_proof', 'proof', t.labelProof]].forEach(function (f) {
       var $f = $(f[0]);
       if ($f.length && ($f.val() || '').trim() !== ($f.attr('data-saved') || '').trim() && ($f.val() || '').trim() !== '') {
         out.push({ key: f[1], label: f[2], value: ($f.val() || '').trim(), display: ($f.val() || '').trim().slice(0, 80) });
@@ -707,10 +740,28 @@
     window.iseoV3LastArticle = data.v3;
     $('#ai_v3_proof_level_hidden').val(data.v3.proof_level || '');
     $('#ai_v3_generation_id_hidden').val(data.v3.generation_id || '');
+    // 11.2 / R4 (23 Nov): step 4 says how many owner answers the article used, and what Repair
+    // could not fix in plain words (e.g. "answer the owner questions to make this article yours").
+    var notFixed = (data.v3.not_fixed || []).filter(function (m) { return typeof m === 'string' && m; });
+    var oa = data.v3.owner_answers || {};
+    var $notes = $('#iseo_v3_step4_notes').empty().hide();
+    if (oa.given > 0) {
+      $notes.append($('<p style="margin:0;"></p>').text(sprintf2(t.answersUsed || '', String((oa.used || []).length), String(oa.given))));
+    }
+    if (notFixed.length) {
+      $notes.append($('<p style="margin:6px 0 2px;font-weight:600;"></p>').text(t.notFixedTitle || ''));
+      var $nf = $('<ul style="margin:0 0 0 18px;"></ul>');
+      notFixed.forEach(function (m) { $nf.append($('<li></li>').text(m)); });
+      $notes.append($nf);
+    }
+    if ($notes.children().length) {
+      $notes.show();
+    }
     if (!data.v3.needs_review) {
       return;
     }
     var problems = (data.v3.issues || []).filter(function (i) { return i.severity === 'error'; }).map(function (i) { return i.message; });
+    notFixed.forEach(function (m) { if (problems.indexOf(m) === -1) { problems.push(m); } });
     var list = document.createElement('ul');
     list.style.margin = '8px 0 0 18px';
     problems.slice(0, 6).forEach(function (m) {

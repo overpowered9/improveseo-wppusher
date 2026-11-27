@@ -45,6 +45,12 @@ function improveseo_save_feature_toggles() {
             }
         }
     }
+    // 6.1 (23 Nov 2026): "Table of contents" for Content v3 posts — same card, same auto-save.
+    if (isset($_POST['v3_toc']) && function_exists('improveseo_sanitize_v3_blueprint_prefs')) {
+        $prefs = improveseo_sanitize_v3_blueprint_prefs(array('toc' => sanitize_key(wp_unslash($_POST['v3_toc']))));
+        update_option('improveseo_content_v3_site_blueprint_prefs', $prefs);
+        $saved['improveseo_content_v3_site_blueprint_prefs'] = $prefs;
+    }
 
     wp_send_json_success($saved);
 }
