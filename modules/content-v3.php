@@ -1468,24 +1468,30 @@ function improveseo_content_v3_generate_article( array $arr, $title ) {
 }
 
 /**
- * 11.2: the owner answers the article used ("O1", "O3"…) and how many were given.
+ * 11.2: the owner answers the article used ("O1", "O3"…), how many, and how many were given.
+ * The server sends `used` as the list of IDs; a count (an older server) is accepted too, so
+ * `used_count` is always right (independent audit D-1: step 4 had shown "0 of your N answers").
  *
  * @param array $d The article response's data.
- * @return array{used: string[], given: int}
+ * @return array{used: string[], used_count: int, given: int}
  */
 function improveseo_v3_owner_answers_used( array $d ) {
 	$oa   = isset( $d['owner_answers'] ) && is_array( $d['owner_answers'] ) ? $d['owner_answers'] : array();
+	$raw  = isset( $oa['used'] ) ? $oa['used'] : array();
 	$used = array();
-	foreach ( (array) ( isset( $oa['used'] ) ? $oa['used'] : array() ) as $id ) {
+	foreach ( is_array( $raw ) ? $raw : array() as $id ) {
 		if ( is_string( $id ) && preg_match( '/^O\d{1,2}$/', $id ) ) {
 			$used[] = $id;
 		}
 	}
-	return array( 'used' => array_values( array_unique( $used ) ), 'given' => isset( $oa['given'] ) ? absint( $oa['given'] ) : 0 );
+	$used  = array_values( array_unique( $used ) );
+	$count = is_array( $raw ) ? count( $used ) : absint( $raw );
+	return array( 'used' => $used, 'used_count' => $count, 'given' => isset( $oa['given'] ) ? absint( $oa['given'] ) : 0 );
 }
 
 /**
- * R4: Repair's not_fixed, as the plain-word messages the server wrote for step 4.
+ * R4: Repair's not_fixed, as the plain-word messages the server wrote for step 4. Each item is
+ * {check, message}; a bare string (an older server) is accepted too.
  *
  * @param array $d The article response's data.
  * @return string[]
@@ -1494,8 +1500,9 @@ function improveseo_v3_not_fixed_messages( array $d ) {
 	$repair = isset( $d['repair'] ) && is_array( $d['repair'] ) ? $d['repair'] : array();
 	$out    = array();
 	foreach ( (array) ( isset( $repair['not_fixed'] ) ? $repair['not_fixed'] : array() ) as $item ) {
-		if ( is_array( $item ) && ! empty( $item['message'] ) && is_string( $item['message'] ) ) {
-			$out[] = sanitize_text_field( $item['message'] );
+		$message = is_array( $item ) ? ( isset( $item['message'] ) ? $item['message'] : '' ) : $item;
+		if ( is_string( $message ) && '' !== trim( $message ) ) {
+			$out[] = sanitize_text_field( $message );
 		}
 	}
 	return array_slice( array_values( array_unique( $out ) ), 0, 5 );

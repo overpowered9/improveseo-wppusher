@@ -149,9 +149,16 @@ iseo_ok( $c && 'Edited proof for this post' === ( $c['body']['proof'] ?? '' ), '
 iseo_ok( 'Teaching yoga since 2011.' === improveseo_business_proof(), '8.1: ... and not saved' );
 
 echo "8.5 step 4 data\n";
-iseo_ok( is_array( $out ) && array( 'used' => array( 'O1', 'O3' ), 'given' => 5 ) === $out['v3']['owner_answers'], 'owner answers used: valid IDs only, once each; given count' );
+iseo_ok( is_array( $out ) && array( 'used' => array( 'O1', 'O3' ), 'used_count' => 2, 'given' => 5 ) === $out['v3']['owner_answers'], 'owner answers used: valid IDs only, once each; their count; given count' );
 iseo_ok( is_array( $out ) && "Couldn't add business detail: answer the owner questions to make this article yours." === $out['v3']['not_fixed'][0], 'Repair\'s plain-word message reaches step 4' );
 iseo_ok( is_array( $out ) && 'Shown as text' === $out['v3']['not_fixed'][1], 'messages are sanitized to text' );
+// Audit D-1: the exact shape the server's /article sends (content-v3-article.handler.ts), and the
+// older count/string shape, both give the right step 4 numbers and messages.
+$real = array( 'owner_answers' => array( 'used' => array( 'O1', 'O2', 'O4' ), 'given' => 5 ), 'repair' => array( 'ran' => true, 'not_fixed' => array( array( 'check' => 'word_count', 'message' => 'The article is shorter or longer than its size; it was not padded or cut.' ) ) ) );
+iseo_ok( 3 === improveseo_v3_owner_answers_used( $real )['used_count'] && 5 === improveseo_v3_owner_answers_used( $real )['given'], 'the server\'s real shape: 3 of 5 answers used' );
+iseo_ok( array( 'The article is shorter or longer than its size; it was not padded or cut.' ) === improveseo_v3_not_fixed_messages( $real ), 'the server\'s real shape: {check, message} gives the message' );
+$older = array( 'owner_answers' => array( 'used' => 2, 'given' => 4 ), 'repair' => array( 'not_fixed' => array( 'A plain message.' ) ) );
+iseo_ok( 2 === improveseo_v3_owner_answers_used( $older )['used_count'] && array( 'A plain message.' ) === improveseo_v3_not_fixed_messages( $older ), 'an older count/string shape still works' );
 
 echo "8.4 the setting\n";
 iseo_ok( array( 'toc' => 'omit' ) === improveseo_sanitize_v3_blueprint_prefs( array( 'toc' => 'omit' ) ), 'omit kept' );

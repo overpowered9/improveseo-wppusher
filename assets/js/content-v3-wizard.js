@@ -746,7 +746,8 @@
     var oa = data.v3.owner_answers || {};
     var $notes = $('#iseo_v3_step4_notes').empty().hide();
     if (oa.given > 0) {
-      $notes.append($('<p style="margin:0;"></p>').text(sprintf2(t.answersUsed || '', String((oa.used || []).length), String(oa.given))));
+      var usedCount = typeof oa.used_count === 'number' ? oa.used_count : (oa.used || []).length;
+      $notes.append($('<p style="margin:0;"></p>').text(sprintf2(t.answersUsed || '', String(usedCount), String(oa.given))));
     }
     if (notFixed.length) {
       $notes.append($('<p style="margin:6px 0 2px;font-weight:600;"></p>').text(t.notFixedTitle || ''));
