@@ -65,17 +65,31 @@
         {
             panel: 0, kind: 'field', target: '#tone_of_voice', position: 'top',
             title: 'Tone of voice',
-            message: 'Pick the writing style for all posts — e.g. <strong>Professional</strong> for service businesses, <strong>Informational</strong> for how-to guides.'
+            message: 'Pick the writing style for all posts — e.g. <strong>Professional</strong> for service businesses, <strong>Informational</strong> for how-to guides.',
+            v3: {
+                title: 'Tone of voice',
+                message: 'The writing style for every post, prefilled from your Business details — e.g. <strong>Professional</strong> for most service businesses, <strong>Friendly</strong> or <strong>Encouraging</strong> for worried readers.'
+            }
         },
         {
-            panel: 0, kind: 'field', target: '#existing_select', position: 'top',
+            // Content v3: the title type is gone; one choice remains (GenerateAIpopuphtml.php).
+            panel: 0, kind: 'field', target: '#iseo_v3_bulk_title_wrap', position: 'top', mode: 'v3',
+            title: 'Titles',
+            message: 'Each title is written for its keyword from what already ranks in search. Tick <strong>Use each keyword exactly as its title</strong> only if you want the keywords themselves as titles.'
+        },
+        {
+            panel: 0, kind: 'field', target: '#existing_select', position: 'top', mode: 'v2',
             title: 'Title type',
             message: '<strong>Smart Title</strong> writes an SEO title for each keyword, <strong>Question-Style</strong> turns it into a question, and <strong>Exact Keyword</strong> uses the keyword itself as the title.'
         },
         {
             panel: 0, kind: 'field', target: '#exampleFormControlTextarea1', position: 'top',
             title: 'Details to include',
-            message: 'Add details about your business that every post should know — services, location, what makes you different. Or press <strong>AI Generate Context Based On Keyword List</strong> to draft them.'
+            message: 'Add details about your business that every post should know — services, location, what makes you different. Or press <strong>AI Generate Context Based On Keyword List</strong> to draft them.',
+            v3: {
+                title: 'Anything else to include',
+                message: '(Optional) Anything every post in this project should include. Your description, what makes you stand out and your proof come from Business details automatically.'
+            }
         },
         {
             panel: 0, kind: 'next', target: NEXT, position: 'top',
@@ -87,7 +101,11 @@
         {
             panel: 1, kind: 'field', target: 'select[name="point_of_view"]', position: 'bottom',
             title: 'Point of view',
-            message: 'Choose who the posts speak as: to the reader (“you”), as your business (“we”), or as you personally (“I”). <strong>Auto</strong> lets the AI decide.'
+            message: 'Choose who the posts speak as: to the reader (“you”), as your business (“we”), or as you personally (“I”). <strong>Auto</strong> lets the AI decide.',
+            v3: {
+                title: 'Point of view',
+                message: 'How the business refers to itself: <strong>We / our</strong>, <strong>I / my</strong>, or the business name only. Every post speaks to the reader as “you”.'
+            }
         },
         {
             panel: 1, kind: 'field', target: '#language', position: 'bottom',
@@ -95,14 +113,35 @@
             message: 'The language every post in this project is written in.'
         },
         {
+            panel: 1, kind: 'field', target: '#iseo_v3_bulk_town', position: 'bottom', mode: 'v3', needs: '#iseo_v3_bulk_town',
+            title: 'Target town',
+            message: 'Choose the town every post in this project is about, or <strong>Not about a specific location</strong>. You need to choose one to continue.',
+            requireValue: '#iseo_v3_bulk_town',
+            waitMessage: 'Choose a town to continue.'
+        },
+        {
+            panel: 1, kind: 'field', target: '#iseo_v3_bulk_service', position: 'bottom', mode: 'v3',
+            title: 'Service to feature (optional)',
+            message: 'The service every post ties its advice to. It starts with your main service; pick <strong>None</strong> for general posts.'
+        },
+        {
             panel: 1, kind: 'field', target: '#call_to_action_multi', position: 'top',
             title: 'Call to action',
-            message: 'What should readers do after reading? e.g. <em>Call us for a free quote</em>. It is added to every post in this project.'
+            message: 'What should readers do after reading? e.g. <em>Call us for a free quote</em>. It is added to every post in this project.',
+            v3: {
+                title: 'Call to action',
+                message: 'Prefilled from your Business details: what readers should do after reading. It is added to every post in this project.'
+            }
         },
         {
             panel: 1, kind: 'field', target: '#cta_url_multi', position: 'top',
             title: 'Call to action link (optional)',
             message: 'Where the call to action should send readers — your contact or booking page. Leave it empty for no link.'
+        },
+        {
+            panel: 1, kind: 'field', target: '#iseo_v3_bulk_cta_phone_wrap', position: 'top', mode: 'v3',
+            title: 'Call to action phone (optional)',
+            message: 'A phone number for the call to action, and whether readers are sent to the link, the phone, or both.'
         },
         {
             panel: 1, kind: 'next', target: NEXT, position: 'top',
@@ -223,8 +262,13 @@
         return $t;
     }
 
+    // Content v3 bulk form on this screen (its point of view select carries data-iseo-v3-pov):
+    // steps marked mode 'v2' / 'v3' count only in that mode.
+    var IS_V3 = !PAGE_MODE && $(MODAL).find('select[name="point_of_view"][data-iseo-v3-pov]').length > 0;
+
     function stepCounts(i) {
         var s = STEPS[i];
+        if (s.mode && (s.mode === 'v3') !== IS_V3) return false;
         return !s.needs || $in(s.needs).length > 0;
     }
 
@@ -271,6 +315,9 @@
 
     function render(i) {
         var step = STEPS[i];
+        if (IS_V3 && step.v3) {
+            step = $.extend({}, step, { title: step.v3.title, message: step.v3.message });
+        }
         var pos  = counted.indexOf(i) + 1;
         var pct  = Math.round((pos / counted.length) * 100);
 

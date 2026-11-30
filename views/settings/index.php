@@ -371,6 +371,43 @@ $iseo_saved_pill = '<span class="iseo-save-status" role="status" data-autohide="
                                 <span class="iseo-helper-text"><?php esc_html_e( 'The default for every post; you can change it per post.', 'improveseo' ); ?></span>
                             </div>
 
+                            <?php
+                            // Single wizard spec, step 2: the tone and the call to action are prefilled from
+                            // Business details (both wizards), and a change made in the wizard is offered for
+                            // saving here. Witty is not offered for a regulated niche (G5).
+                            $iseo_v3_tone_saved = function_exists( 'improveseo_sanitize_business_tone' ) ? improveseo_sanitize_business_tone( get_option( 'improveseo_business_tone', '' ) ) : '';
+                            $iseo_v3_tone_list  = function_exists( 'improveseo_v3_tone_labels' ) ? improveseo_v3_tone_labels() : array();
+                            if ( function_exists( 'improveseo_v3_regulated_niche' ) && improveseo_v3_regulated_niche() ) {
+                                unset( $iseo_v3_tone_list['witty'] );
+                            }
+                            ?>
+                            <div class="iseo-field-group">
+                                <label class="iseo-label" for="iseo_business_tone"><?php esc_html_e( 'Default tone of voice', 'improveseo' ); ?></label>
+                                <select id="iseo_business_tone" name="improveseo_business_tone" class="iseo-select">
+                                    <option value="" <?php selected( $iseo_v3_tone_saved, '' ); ?>><?php esc_html_e( '— Not set (Professional) —', 'improveseo' ); ?></option>
+                                    <?php foreach ( $iseo_v3_tone_list as $iseo_tone_key => $iseo_tone_label ) : ?>
+                                    <option value="<?php echo esc_attr( $iseo_tone_key ); ?>" <?php selected( $iseo_v3_tone_saved, $iseo_tone_key ); ?>><?php echo esc_html( $iseo_tone_label ); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <span class="iseo-helper-text"><?php esc_html_e( 'The tone every new post starts with; you can change it per post.', 'improveseo' ); ?></span>
+                            </div>
+
+                            <div class="iseo-field-group">
+                                <label class="iseo-label" for="iseo_business_cta_text"><?php esc_html_e( 'Call to action text', 'improveseo' ); ?></label>
+                                <textarea id="iseo_business_cta_text" class="iseo-input" rows="2" maxlength="300" name="improveseo_business_cta_text" placeholder="<?php esc_attr_e( 'e.g. Book a free first class', 'improveseo' ); ?>"><?php echo esc_textarea( (string) get_option( 'improveseo_business_cta_text', '' ) ); ?></textarea>
+                            </div>
+
+                            <div class="iseo-field-group">
+                                <label class="iseo-label" for="iseo_business_cta_url"><?php esc_html_e( 'Call to action link', 'improveseo' ); ?></label>
+                                <input type="text" id="iseo_business_cta_url" class="iseo-input" maxlength="500" name="improveseo_business_cta_url" value="<?php echo esc_attr( (string) get_option( 'improveseo_business_cta_url', '' ) ); ?>" placeholder="https://example.com/contact">
+                            </div>
+
+                            <div class="iseo-field-group">
+                                <label class="iseo-label" for="iseo_business_cta_phone"><?php esc_html_e( 'Call to action phone', 'improveseo' ); ?></label>
+                                <input type="tel" id="iseo_business_cta_phone" class="iseo-input" maxlength="40" name="improveseo_business_cta_phone" value="<?php echo esc_attr( (string) get_option( 'improveseo_business_cta_phone', '' ) ); ?>" placeholder="<?php esc_attr_e( 'e.g. 650-555-0100', 'improveseo' ); ?>">
+                                <span class="iseo-helper-text"><?php esc_html_e( 'Prefilled in each post\'s closing call to action; choose per post whether readers are sent to the link, the phone or both.', 'improveseo' ); ?></span>
+                            </div>
+
                             <div class="iseo-field-group">
                                 <label class="iseo-label" for="iseo_business_name"><?php esc_html_e( 'Business name', 'improveseo' ); ?></label>
                                 <input type="text" id="iseo_business_name" class="iseo-input" maxlength="120" name="improveseo_business_name" value="<?php echo esc_attr( (string) get_option( 'improveseo_business_name', '' ) ); ?>" placeholder="<?php echo esc_attr( get_bloginfo( 'name' ) ); ?>">

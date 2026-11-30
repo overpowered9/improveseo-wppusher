@@ -162,8 +162,12 @@ if (!function_exists('improveseo_split_cta_field')) {
      * passed as the structured param again, and returns the CTA text without
      * the folded line (restoring the original pre-fold contract).
      *
-     * @param string $call_to_action Stored column value (may contain the folded line).
-     * @return array{text: string, url: string} url is '' when none was folded.
+     * Content v3 bulk projects may also fold "CTA phone: <phone>" and "CTA send to: link|phone|both"
+     * lines (multiPostData()); they are taken out the same way, so the text is unchanged.
+     *
+     * @param string $call_to_action Stored column value (may contain the folded lines).
+     * @return array{text: string, url: string, phone: string, mode: string} url and phone are '' when
+     *         none was folded; mode is '' unless a v3 project chose phone or both.
      */
     function improveseo_split_cta_field($call_to_action) {
         $call_to_action = (string) $call_to_action;
@@ -174,7 +178,17 @@ if (!function_exists('improveseo_split_cta_field')) {
                 : $m[1];
             $call_to_action = preg_replace('~^\s*CTA URL:\s*\S+\s*$~mi', '', $call_to_action);
         }
-        return array('text' => trim($call_to_action), 'url' => $url);
+        $phone = '';
+        if (preg_match('~^[ \t]*CTA phone:[ \t]*([0-9+()\-. \t]{1,40}?)[ \t]*$~mi', $call_to_action, $m)) {
+            $phone = trim($m[1]);
+            $call_to_action = preg_replace('~^[ \t]*CTA phone:[^\n]*$~mi', '', $call_to_action);
+        }
+        $mode = '';
+        if (preg_match('~^[ \t]*CTA send to:[ \t]*(link|phone|both)[ \t]*$~mi', $call_to_action, $m)) {
+            $mode = strtolower($m[1]);
+            $call_to_action = preg_replace('~^[ \t]*CTA send to:[^\n]*$~mi', '', $call_to_action);
+        }
+        return array('text' => trim($call_to_action), 'url' => $url, 'phone' => $phone, 'mode' => $mode);
     }
 }
 
@@ -2486,6 +2500,10 @@ function multiPostData()
 		if ( $lastid && isset( $_POST['iseo_v3_bulk_town'] ) && function_exists( 'improveseo_bulk_v3_set_town' ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- the surrounding handler checks the bulk nonce.
 			improveseo_bulk_v3_set_town( (int) $lastid, sanitize_text_field( wp_unslash( $_POST['iseo_v3_bulk_town'] ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 		}
+		// Content v3: the project's Service to feature (a saved service or "__none__"), the same way.
+		if ( $lastid && isset( $_POST['iseo_v3_bulk_service'] ) && function_exists( 'improveseo_bulk_v3_set_service' ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- the surrounding handler checks the bulk nonce.
+			improveseo_bulk_v3_set_service( (int) $lastid, sanitize_text_field( wp_unslash( $_POST['iseo_v3_bulk_service'] ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		}
 		
 		if (!$lastid) {
 			throw new Exception('Failed to get parent project ID');
@@ -2524,6 +2542,16 @@ function multiPostData()
 					$cta_url = (!empty($_POST['cta_url'])) ? improveseo_normalize_cta_url($_POST['cta_url']) : "";
 					if ($cta_url !== "") {
 						$call_to_action = trim($call_to_action . "\n\nCTA URL: " . $cta_url);
+					}
+					// Content v3: the CTA phone and where the call to action sends readers (link, phone
+					// or both) travel the same way, as their own lines; improveseo_split_cta_field()
+					// takes them out again, so the stored text and v2 are unchanged.
+					if ( function_exists( 'improveseo_content_v3_active' ) && improveseo_content_v3_active() && isset( $_POST['iseo_v3_cta_mode'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing
+						$iseo_cta_mode  = sanitize_key( wp_unslash( $_POST['iseo_v3_cta_mode'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+						$iseo_cta_phone = isset( $_POST['iseo_v3_cta_phone'] ) && function_exists( 'improveseo_sanitize_business_cta_phone' ) ? improveseo_sanitize_business_cta_phone( wp_unslash( $_POST['iseo_v3_cta_phone'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized by the helper.
+						if ( in_array( $iseo_cta_mode, array( 'phone', 'both' ), true ) && '' !== $iseo_cta_phone ) {
+							$call_to_action = trim( $call_to_action . "\nCTA phone: " . $iseo_cta_phone . "\nCTA send to: " . $iseo_cta_mode );
+						}
 					}
 
 					$nos_of_words = (!empty($_POST['nos_of_words'])) ? $_POST['nos_of_words'] : "";

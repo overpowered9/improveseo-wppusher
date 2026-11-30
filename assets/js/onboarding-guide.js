@@ -156,27 +156,52 @@
             message: 'This is the main topic of your article. We\u2019ve pre-filled a keyword based on your business details \u2014 feel free to adjust it.',
             position: 'right', advance: 'next-btn'
         },
+        /* 0-v3 (Content v3 wizard: the single wizard spec's step 1 fields) */ {
+            phase: 'modal', wizardStep: 0, target: '#iseo_v3_language_wrap', mode: 'v3',
+            title: 'Language',
+            message: 'The language this post is written in. It also decides which country\u2019s searches and sources we look at.',
+            position: 'right', advance: 'next-btn'
+        },
+        {
+            phase: 'modal', wizardStep: 0, target: '#iseo_v3_writing_for', mode: 'v3',
+            title: 'Who you are writing for',
+            message: 'Your niche comes from Business details. Check the <strong>ideal client</strong>: who you want this post to reach. If you change it, we ask whether to save it when you click Next.',
+            position: 'right', advance: 'next-btn'
+        },
+        {
+            // Rendered only for a local business (GenerateAIpopuphtml.php); see isOptionalStepApplicable().
+            phase: 'modal', wizardStep: 0, target: '#iseo_v3_town_wrap', mode: 'v3', optional: true,
+            title: 'Target town',
+            message: 'Choose the town this post is about, add a new one, or pick <strong>Not about a specific location</strong>. We look up what people there search for before writing the title.',
+            position: 'right', advance: 'next-btn'
+        },
+        {
+            phase: 'modal', wizardStep: 0, target: '#iseo_v3_service_wrap', mode: 'v3',
+            title: 'Service to feature',
+            message: '(Optional) Pick one of your services and the post ties its advice to what you actually offer.',
+            position: 'right', advance: 'next-btn'
+        },
         /* 1 */ {
-            phase: 'modal', wizardStep: 0, target: '#niche_select',
+            phase: 'modal', wizardStep: 0, target: '#niche_select', mode: 'v2',
             title: 'Pick your Business Niche',
             message: 'Choose the niche that best matches your business. This tailors the writing style, article structure, and cover-image look to your industry. We\u2019ve pre-selected one from your setup \u2014 adjust if needed.',
             position: 'right', advance: 'next-btn'
         },
         /* 1b */ {
             // Only exists when the niche is "Other" — see optional/skip in showStep().
-            phase: 'modal', wizardStep: 0, target: '#niche_other', optional: true,
+            phase: 'modal', wizardStep: 0, target: '#niche_other', optional: true, mode: 'v2',
             title: 'Name your Niche',
             message: 'You picked <strong>Other</strong>, so tell us what your business actually does — a few words is enough (e.g. <em>mobile dog grooming</em>). The AI writes to this.',
             position: 'right', advance: 'next-btn'
         },
         /* 2 */ {
-            phase: 'modal', wizardStep: 0, target: '#seed_select',
+            phase: 'modal', wizardStep: 0, target: '#seed_select', mode: 'v2',
             title: 'Choose Title Style',
             message: 'We\u2019ve selected <strong>Create Best Title from Keyword</strong> \u2014 the AI will craft an SEO-optimised headline for you. You can change this if you prefer.',
             position: 'right', advance: 'next-btn'
         },
         /* 3 */ {
-            phase: 'modal', wizardStep: 0, target: '#cotnt_type',
+            phase: 'modal', wizardStep: 0, target: '#cotnt_type', mode: 'v2',
             title: 'Set Your Tone of Voice',
             message: 'Choose the writing style for your audience. <em>Professional</em> suits service businesses; <em>Informational</em> works well for how-to guides.',
             position: 'right', advance: 'next-btn'
@@ -185,14 +210,14 @@
             // Moved here with the field itself: Article Size left the Content Settings
             // panel for Keyword & Post Title, so the card that describes it has to follow
             // or the guide points at an element on a panel the user is not on.
-            phase: 'modal', wizardStep: 0, target: '#post_size',
+            phase: 'modal', wizardStep: 0, target: '#post_size', mode: 'v2',
             title: 'Post Size',
             message: 'Longer posts often rank better for competitive keywords. <em>Medium (1,200–2,400 words)</em> is a great starting point for most niches. The line underneath shows what it costs in ISEO credits and what you will have left.',
             position: 'right', advance: 'next-btn'
         },
         /* 3c */ {
             // Only shown when the length dropdown is set to a custom range.
-            phase: 'modal', wizardStep: 0, target: '#post_size_select', optional: true,
+            phase: 'modal', wizardStep: 0, target: '#post_size_select', optional: true, mode: 'v2',
             title: 'Your Custom Length',
             message: 'This is the word range your custom choice works out to. Change the dropdown above if it is not what you wanted.',
             position: 'right', advance: 'next-btn'
@@ -221,40 +246,74 @@
             key: 'title-next', phase: 'modal', wizardStep: 0, target: '#nextStepButton',
             title: 'Title Approved!',
             message: 'Great! Now click <strong>{button}</strong> below to move on to the content settings.',
+            v3: {
+                title: 'Title Approved!',
+                message: 'We now research the topic and plan the post. When the plan is ready, check the <strong>post size</strong> and <strong>article type</strong> under the title, then click <strong>{button}</strong> below.'
+            },
             // Polls for the FIRST field on the Content Settings panel, to detect that the
             // panel actually changed. This was '#post_size', which now sits on THIS panel,
             // where it is visible the whole time, so waitForVisible() would fire instantly
             // and skip the card forward before the user had clicked anything.
             position: 'left', advance: 'wizard-next', pollTarget: '#size'
         },
+        /* 6b-v3 */ {
+            phase: 'modal', wizardStep: 1, target: '#iseo_v3_tone_wrap', mode: 'v3',
+            title: 'Tone of Voice',
+            message: 'Prefilled from your Business details. Change it for this post if you like; we ask whether to save the change when you click Next. If questions appear above, answer the ones only you can answer: the post uses your words.',
+            position: 'right', advance: 'next-btn'
+        },
         /* 7 */ {
             phase: 'modal', wizardStep: 1, target: '#size',
             title: 'Point of View',
             message: 'Choose how the article addresses the reader. <em>Second Person (you, your)</em> is recommended for engaging, direct copy.',
+            v3: {
+                title: 'Point of View',
+                message: 'How the business refers to itself in this post: <em>We / our</em>, <em>I / my</em>, or the business name only. Every post speaks to the reader as \u201cyou\u201d.'
+            },
             position: 'right', advance: 'next-btn'
         },
         /* 8 */ {
-            phase: 'modal', wizardStep: 1, target: '#language',
+            phase: 'modal', wizardStep: 1, target: '#language', mode: 'v2',
             title: 'Content Language',
             message: 'Select the language and regional variant for your article. Match this to your target audience\u2019s location.',
             position: 'right', advance: 'next-btn'
         },
         /* 9 */ {
-            phase: 'modal', wizardStep: 1, target: '#niche_fields_container',
+            phase: 'modal', wizardStep: 1, target: '#niche_fields_container', mode: 'v2',
             title: 'Add Niche Details',
             message: '(Optional) These prompts adapt to your niche. Add real specifics — pricing, a local detail, a recent result — to make the article concrete and locally relevant. Your business name and location come from Settings automatically.',
+            position: 'right', advance: 'next-btn'
+        },
+        /* 9-v3 */ {
+            phase: 'modal', wizardStep: 1, target: '#iseo_v3_anything_else', mode: 'v3',
+            title: 'Anything else for this post',
+            message: '(Optional) Anything this post should include. Your description, what makes you stand out and your proof are already here, folded above; open them to adjust them for this post.',
             position: 'right', advance: 'next-btn'
         },
         /* 10 */ {
             phase: 'modal', wizardStep: 1, target: '#call_to_action',
             title: 'Call to Action',
             message: '(Optional) Tell the AI what action you want readers to take \u2014 e.g. <em>Contact us for a free quote</em>.',
+            v3: {
+                title: 'Call to Action',
+                message: 'Prefilled from your Business details: what readers should do after reading. Change it for this post if you like.'
+            },
             position: 'right', advance: 'next-btn'
         },
         /* 11 */ {
             phase: 'modal', wizardStep: 1, target: '#cta_url',
             title: 'Call to Action URL',
             message: '(Optional) Add the URL where you want readers to go \u2014 e.g. your contact page or booking form. Leave blank if you don\u2019t need a link.',
+            v3: {
+                title: 'Call to Action Link',
+                message: '(Optional) Where the call to action sends readers, prefilled from your Business details.'
+            },
+            position: 'right', advance: 'next-btn'
+        },
+        /* 11-v3 */ {
+            phase: 'modal', wizardStep: 1, target: '#iseo_v3_cta_phone_wrap', mode: 'v3',
+            title: 'Call to Action Phone',
+            message: '(Optional) A phone number for the call to action. Choose whether readers are sent to the link, the phone, or both.',
             position: 'right', advance: 'next-btn'
         },
         /* 12 */ {
@@ -512,7 +571,7 @@
             if (STEPS[i].wizardStep === panel) break;
         }
         while (i >= 0 && STEPS[i].wizardStep === panel &&
-               STEPS[i].optional && !stepCounts(i)) {
+               !stepCounts(i)) {
             i--;
         }
         return (i >= 0 && STEPS[i].wizardStep === panel) ? i : firstStepForWizardPanel(panel);
@@ -602,8 +661,17 @@
        front, in computeStepCounting() before Step 1 ever shows. N is then fixed for the
        whole journey, per fix.md Issue 4.
     ───────────────────────────────────────────────────────── */
+    // Content v3 wizard on this screen (the "Writing for" block renders only under v3,
+    // GenerateAIpopuphtml.php): steps marked mode 'v2' / 'v3' count only in that mode.
+    var IS_V3 = $('#iseo_v3_writing_for').length > 0;
+    function stepModeMatches(step) {
+        return !step.mode || (step.mode === 'v3') === IS_V3;
+    }
+
     function isOptionalStepApplicable(step) {
         switch (step.target) {
+            case '#iseo_v3_town_wrap':
+                return $('#iseo_v3_town_wrap').length > 0;
             case '#niche_other':
                 return $('#niche_select').val() === 'other';
             case '#post_size_select':
@@ -624,7 +692,8 @@
     var _stepCountedCache = {};
     function computeStepCounting() {
         for (var i = 0; i < STEPS.length; i++) {
-            _stepCountedCache[i] = !STEPS[i].optional || isOptionalStepApplicable(STEPS[i]);
+            _stepCountedCache[i] = stepModeMatches(STEPS[i]) &&
+                (!STEPS[i].optional || isOptionalStepApplicable(STEPS[i]));
         }
     }
 
@@ -720,7 +789,7 @@
         // Bounded by STEPS.length, so a run of hidden steps ends the guide rather than
         // recursing forever.
         var guard = 0;
-        while (index < STEPS.length && STEPS[index].optional &&
+        while (index < STEPS.length &&
                !stepCounts(index) && guard++ < STEPS.length) {
             index++;
         }
@@ -734,6 +803,10 @@
         _mediaPointAt = null;
         currentStep = index;
         var step    = STEPS[index];
+        // A shared step with Content v3 wording shows that wording under v3.
+        if (IS_V3 && step.v3) {
+            step = cloneStepWithCopy(step, step.v3.title, step.v3.message);
+        }
         var $target = $(step.target);
 
         // Remove all previous highlights

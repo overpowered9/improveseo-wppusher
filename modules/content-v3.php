@@ -812,6 +812,10 @@ function improveseo_content_v3_enqueue() {
 			'labelDescription'  => __( 'Business description', 'improveseo' ),
 			'labelStandOut'     => __( 'What makes the business stand out', 'improveseo' ),
 			'labelProof'        => __( 'Proof you can back up', 'improveseo' ),
+			'labelTone'         => __( 'Default tone of voice', 'improveseo' ),
+			'labelCtaText'      => __( 'Call to action text', 'improveseo' ),
+			'labelCtaUrl'       => __( 'Call to action link', 'improveseo' ),
+			'labelCtaPhone'     => __( 'Call to action phone', 'improveseo' ),
 			'metaWriting'       => __( 'Writing the meta title and description...', 'improveseo' ),
 			'metaWritingMsg'    => __( 'Written from the article you approved.', 'improveseo' ),
 			'metaFailed'        => __( 'We could not write the meta title and description this time. You can type them on this step.', 'improveseo' ),
@@ -1028,6 +1032,32 @@ function improveseo_ajax_v3_save_details() {
 					$saved[] = $field;
 				}
 				break;
+			// Spec, step 2: the tone and the call to action, offered for saving like the fields above.
+			case 'tone':
+				$tone = improveseo_sanitize_business_tone( $value );
+				if ( '' !== $tone ) {
+					update_option( 'improveseo_business_tone', $tone );
+					$saved[] = $field;
+				}
+				break;
+			case 'cta_text':
+				update_option( 'improveseo_business_cta_text', improveseo_sanitize_business_cta_text( $value ) );
+				$saved[] = $field;
+				break;
+			case 'cta_url':
+				$url = improveseo_sanitize_business_cta_url( $value );
+				if ( '' !== $url ) {
+					update_option( 'improveseo_business_cta_url', $url );
+					$saved[] = $field;
+				}
+				break;
+			case 'cta_phone':
+				$phone = improveseo_sanitize_business_cta_phone( $value );
+				if ( '' !== $phone ) {
+					update_option( 'improveseo_business_cta_phone', $phone );
+					$saved[] = $field;
+				}
+				break;
 		}
 	}
 	wp_send_json_success( array( 'saved' => $saved ) );
@@ -1079,6 +1109,59 @@ function improveseo_sanitize_business_short_text( $value ) {
 function improveseo_sanitize_business_long_text( $value ) {
 	$value = is_string( $value ) ? trim( sanitize_textarea_field( $value ) ) : '';
 	return function_exists( 'mb_substr' ) ? mb_substr( $value, 0, 600 ) : substr( $value, 0, 600 );
+}
+
+/**
+ * Business details "Default tone of voice" (single wizard spec, step 2: the tone is prefilled from
+ * Business details). One of the seven tones, or '' when not set; a removed tone maps as on read.
+ *
+ * @param mixed $value Raw value.
+ * @return string
+ */
+function improveseo_sanitize_business_tone( $value ) {
+	$value = is_string( $value ) ? sanitize_key( $value ) : '';
+	return '' === $value ? '' : improveseo_v3_tone( $value );
+}
+
+/** Business details "Call to action text" (prefills the CTA text in both wizards). */
+function improveseo_sanitize_business_cta_text( $value ) {
+	$value = is_string( $value ) ? trim( sanitize_textarea_field( $value ) ) : '';
+	return function_exists( 'mb_substr' ) ? mb_substr( $value, 0, 300 ) : substr( $value, 0, 300 );
+}
+
+/** Business details "Call to action link": an http(s) URL ('' when it cannot be made one). */
+function improveseo_sanitize_business_cta_url( $value ) {
+	$value = is_string( $value ) ? trim( $value ) : '';
+	return function_exists( 'improveseo_normalize_cta_url' ) ? improveseo_normalize_cta_url( $value ) : esc_url_raw( $value );
+}
+
+/** Business details "Call to action phone": digits and + ( ) - . and spaces, as the wizard sends it. */
+function improveseo_sanitize_business_cta_phone( $value ) {
+	$value = is_string( $value ) ? trim( preg_replace( '/[^0-9+()\-.\s]/', '', sanitize_text_field( $value ) ) ) : '';
+	return substr( $value, 0, 40 );
+}
+
+/**
+ * The Business details defaults the wizards' step 2 starts from: tone (Professional when not set),
+ * CTA text, link and phone, and the CTA mode they imply (both / phone / link).
+ *
+ * @return array{tone: string, cta_text: string, cta_url: string, cta_phone: string, cta_mode: string}
+ */
+function improveseo_business_step2_defaults() {
+	$tone  = improveseo_sanitize_business_tone( get_option( 'improveseo_business_tone', '' ) );
+	$url   = improveseo_sanitize_business_cta_url( get_option( 'improveseo_business_cta_url', '' ) );
+	$phone = improveseo_sanitize_business_cta_phone( get_option( 'improveseo_business_cta_phone', '' ) );
+	$mode  = 'link';
+	if ( '' !== $phone ) {
+		$mode = '' !== $url ? 'both' : 'phone';
+	}
+	return array(
+		'tone'      => '' !== $tone ? $tone : 'professional',
+		'cta_text'  => improveseo_sanitize_business_cta_text( get_option( 'improveseo_business_cta_text', '' ) ),
+		'cta_url'   => $url,
+		'cta_phone' => $phone,
+		'cta_mode'  => $mode,
+	);
 }
 
 /**
@@ -1688,7 +1771,17 @@ function improveseo_bulk_heartbeat( $task ) {
 			(string) $task->lease_token
 		)
 	);
-	return 1 === (int) $n;
+	if ( 1 === (int) $n ) {
+		return true;
+	}
+	// MySQL counts changed rows, not matched ones: a heartbeat in the same second as the claim (a
+	// retry that reuses its title) changes nothing and reports 0, although the lease is still ours.
+	// Ask for the token itself before treating the task as taken over.
+	if ( 0 === (int) $n ) {
+		$token = $wpdb->get_var( $wpdb->prepare( "SELECT lease_token FROM `{$wpdb->prefix}improveseo_bulktasksdetails` WHERE id = %d", (int) $task->id ) );
+		return null !== $token && hash_equals( (string) $token, (string) $task->lease_token );
+	}
+	return false;
 }
 
 /** The WHERE for a write by the run that holds the task (B-7). */
@@ -2000,6 +2093,66 @@ function improveseo_bulk_v3_set_town( $project_id, $town ) {
 }
 
 /**
+ * A bulk project's Service to feature, chosen in the bulk wizard: one of the saved services, or
+ * "__none__" for none. Stored per project as an option, like the Target town.
+ *
+ * @param int    $project_id improveseo_bulktasks id.
+ * @param string $service    The choice.
+ * @return void
+ */
+function improveseo_bulk_v3_set_service( $project_id, $service ) {
+	$service = trim( (string) $service );
+	if ( $project_id <= 0 || '' === $service ) {
+		return;
+	}
+	if ( '__none__' !== $service && ! in_array( $service, improveseo_business_services(), true ) ) {
+		return;
+	}
+	update_option( 'improveseo_bulk_v3_service_' . (int) $project_id, $service, false );
+}
+
+/**
+ * The service a bulk task features: the project's choice, none for "__none__", and for a project
+ * created before the choice existed the Business details main service (what every bulk post
+ * featured until then).
+ *
+ * @param object $task Bulk task row.
+ * @return string
+ */
+function improveseo_bulk_v3_service( $task ) {
+	$chosen = isset( $task->bulktask_id ) ? (string) get_option( 'improveseo_bulk_v3_service_' . (int) $task->bulktask_id, '' ) : '';
+	if ( '__none__' === $chosen ) {
+		return '';
+	}
+	if ( '' !== $chosen ) {
+		return $chosen;
+	}
+	return trim( (string) get_option( 'improveseo_business_service', '' ) );
+}
+
+/**
+ * The call to action of a bulk v3 article, from the task's stored call_to_action (text, folded
+ * link, phone and mode): the same rules as the single wizard. Mode link (the default, and every
+ * project from before the choice) sends no phone; phone sends no link; both sends both.
+ *
+ * @param object $task Bulk task row.
+ * @return array{cta_text: string, cta_url: string, cta_phone: string}
+ */
+function improveseo_bulk_v3_cta( $task ) {
+	$cta   = function_exists( 'improveseo_split_cta_field' ) ? improveseo_split_cta_field( isset( $task->call_to_action ) ? $task->call_to_action : '' ) : array();
+	$text  = isset( $cta['text'] ) ? (string) $cta['text'] : '';
+	$url   = isset( $cta['url'] ) ? (string) $cta['url'] : '';
+	$phone = isset( $cta['phone'] ) ? improveseo_sanitize_business_cta_phone( (string) $cta['phone'] ) : '';
+	$mode  = isset( $cta['mode'] ) && in_array( $cta['mode'], array( 'phone', 'both' ), true ) && '' !== $phone ? $cta['mode'] : 'link';
+	if ( 'link' === $mode ) {
+		$phone = '';
+	} elseif ( 'phone' === $mode ) {
+		$url = '';
+	}
+	return array( 'cta_text' => $text, 'cta_url' => $url, 'cta_phone' => $phone );
+}
+
+/**
  * What every v3 bulk request shares. A local business writes for the project's Target town (W5;
  * default the first saved town), or for no town when the project chose "Not about a specific
  * location"; a nationwide one for no town.
@@ -2030,7 +2183,7 @@ function improveseo_bulk_v3_common( $task ) {
 			'not_about_location'   => 'local' === $reach && '' === $town,
 			'state_hint'           => improveseo_business_state_hint(),
 			'proof_level'          => improveseo_business_proof_level(),
-			'featured_service'     => trim( (string) get_option( 'improveseo_business_service', '' ) ),
+			'featured_service'     => improveseo_bulk_v3_service( $task ),
 			'ideal_client'         => trim( (string) get_option( 'improveseo_business_ideal_client', '' ) ),
 			'business_description' => trim( (string) get_option( 'improveseo_business_description', '' ) ),
 		),
@@ -2098,7 +2251,7 @@ function improveseo_bulk_v3_article( $task, $title ) {
 		return $fail( $error, $status );
 	}
 
-	$cta = function_exists( 'improveseo_split_cta_field' ) ? improveseo_split_cta_field( isset( $task->call_to_action ) ? $task->call_to_action : '' ) : array( 'text' => '', 'url' => '' );
+	$cta  = improveseo_bulk_v3_cta( $task );
 	$body = array_filter(
 		array(
 			'session_key'   => improveseo_bulk_v3_session_key( $task ),
@@ -2113,8 +2266,10 @@ function improveseo_bulk_v3_article( $task, $title ) {
 			// 11.1 and 6.1 (23 Nov): proof and the table of contents setting, as in the wizard.
 			'proof'         => improveseo_business_proof(),
 			'toc_pref'      => improveseo_v3_toc_pref(),
-			'cta_text'      => isset( $cta['text'] ) ? (string) $cta['text'] : '',
-			'cta_url'       => isset( $cta['url'] ) ? (string) $cta['url'] : '',
+			'cta_text'      => $cta['cta_text'],
+			'cta_url'       => $cta['cta_url'],
+			// The call to action's phone, when the project chose phone or both (FD11 parity).
+			'cta_phone'     => $cta['cta_phone'],
 			'anything_else' => isset( $task->details_to_include ) ? sanitize_textarea_field( (string) $task->details_to_include ) : '',
 		),
 		function ( $v ) {

@@ -625,6 +625,10 @@
               if (ticked.business_description !== undefined) { $('#iseo_v3_business_description').attr('data-saved', ticked.business_description); }
               if (ticked.stand_out !== undefined) { $('#iseo_v3_stand_out').attr('data-saved', ticked.stand_out); }
               if (ticked.proof !== undefined) { $('#iseo_v3_proof').attr('data-saved', ticked.proof); }
+              if (ticked.tone !== undefined) { $('#iseo_v3_tone_wrap select').attr('data-saved', ticked.tone); }
+              if (ticked.cta_text !== undefined) { $('#call_to_action').attr('data-saved', ticked.cta_text); }
+              if (ticked.cta_url !== undefined) { $('#cta_url').attr('data-saved', ticked.cta_url); }
+              if (ticked.cta_phone !== undefined) { $('#iseo_v3_cta_phone').attr('data-saved', ticked.cta_phone); }
               if (ticked.point_of_view !== undefined) { cfg.pov = ticked.point_of_view; }
             }
             return true;
@@ -654,9 +658,22 @@
     if ($pov.length && $pov.val() && $pov.val() !== cfg.pov) {
       out.push({ key: 'point_of_view', label: t.labelPov, value: $pov.val(), display: $pov.find('option:selected').text() });
     }
+    // Spec, step 2: a tone or call to action changed from its Business details value is offered for
+    // saving too (prefilled from data-saved; GenerateAIpopuphtml.php).
+    var $tone = $('#iseo_v3_tone_wrap select');
+    if ($tone.length && $tone.attr('data-saved') !== undefined && $tone.val() && $tone.val() !== $tone.attr('data-saved')) {
+      out.push({ key: 'tone', label: t.labelTone, value: $tone.val(), display: $tone.find('option:selected').text() });
+    }
     [['#iseo_v3_business_description', 'business_description', t.labelDescription], ['#iseo_v3_stand_out', 'stand_out', t.labelStandOut], ['#iseo_v3_proof', 'proof', t.labelProof]].forEach(function (f) {
       var $f = $(f[0]);
       if ($f.length && ($f.val() || '').trim() !== ($f.attr('data-saved') || '').trim() && ($f.val() || '').trim() !== '') {
+        out.push({ key: f[1], label: f[2], value: ($f.val() || '').trim(), display: ($f.val() || '').trim().slice(0, 80) });
+      }
+    });
+    // The CTA fields carry data-saved only under v3 (the single wizard's own fields, not the bulk ones).
+    [['#call_to_action', 'cta_text', t.labelCtaText], ['#cta_url', 'cta_url', t.labelCtaUrl], ['#iseo_v3_cta_phone', 'cta_phone', t.labelCtaPhone]].forEach(function (f) {
+      var $f = $(f[0]);
+      if ($f.length && $f.attr('data-saved') !== undefined && ($f.val() || '').trim() !== ($f.attr('data-saved') || '').trim() && ($f.val() || '').trim() !== '') {
         out.push({ key: f[1], label: f[2], value: ($f.val() || '').trim(), display: ($f.val() || '').trim().slice(0, 80) });
       }
     });

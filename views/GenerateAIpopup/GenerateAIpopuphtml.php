@@ -1180,11 +1180,16 @@ global $ai_modal_type;
                     // saved; filled by assets/js/content-v3-wizard.js), then the tone (FD9: exactly seven).
                     ?>
                     <div id="iseo_v3_owner_questions"></div>
+                    <?php
+                    // Spec, step 2: the tone and the call to action are prefilled from Business details;
+                    // a change is offered for saving on Next (data-saved, content-v3-wizard.js).
+                    $iseo_v3_s2 = improveseo_business_step2_defaults();
+                    ?>
                     <div class="seo-form-field" id="iseo_v3_tone_wrap">
                         <label for="cotnt_type"><?php esc_html_e( 'Tone of voice', 'improveseo' ); ?></label>
-                        <select name="content_type" id="cotnt_type" class="form-control" style="max-width:100% !important;">
+                        <select name="content_type" id="cotnt_type" class="form-control" style="max-width:100% !important;" data-saved="<?php echo esc_attr( $iseo_v3_s2['tone'] ); ?>">
                             <?php foreach ( improveseo_v3_tone_labels() as $iseo_v3_tone_key => $iseo_v3_tone_label ) : ?>
-                                <option value="<?php echo esc_attr( $iseo_v3_tone_key ); ?>" <?php selected( $iseo_v3_tone_key, 'professional' ); ?>><?php echo esc_html( $iseo_v3_tone_label ); ?></option>
+                                <option value="<?php echo esc_attr( $iseo_v3_tone_key ); ?>" <?php selected( $iseo_v3_tone_key, $iseo_v3_s2['tone'] ); ?>><?php echo esc_html( $iseo_v3_tone_label ); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
@@ -1325,7 +1330,8 @@ global $ai_modal_type;
                         </label>
                         <textarea class="form-control" id="call_to_action" rows="3" name="call_to_action"
                             onkeypress="return countContentCallToAction()" onblur="LimitText(this,1000,2)"
-                            placeholder="What action would you like the reader of your content to take?"></textarea>
+                            <?php if ( $iseo_v3_on ) : ?>data-saved="<?php echo esc_attr( $iseo_v3_s2['cta_text'] ); ?>"<?php endif; ?>
+                            placeholder="What action would you like the reader of your content to take?"><?php echo $iseo_v3_on ? esc_textarea( $iseo_v3_s2['cta_text'] ) : ''; ?></textarea>
                         <span id="countContentCallToAction"></span>
                     </div>
                     <div class="seo-form-field">
@@ -1339,17 +1345,19 @@ global $ai_modal_type;
                             </span>
                         </label>
                         <input type="text" id="cta_url" name="cta_url" class="form-control"
+                            <?php if ( $iseo_v3_on ) : ?>value="<?php echo esc_attr( $iseo_v3_s2['cta_url'] ); ?>" data-saved="<?php echo esc_attr( $iseo_v3_s2['cta_url'] ); ?>"<?php endif; ?>
                             placeholder="https://example.com/contact">
                         <span id="error_cta_url" style="color:red; display:block;"></span>
                     </div>
                     <?php if ( $iseo_v3_on ) : ?>
                     <div class="seo-form-field" id="iseo_v3_cta_phone_wrap">
                         <label for="iseo_v3_cta_phone"><?php esc_html_e( 'Call to action phone (optional)', 'improveseo' ); ?></label>
-                        <input type="tel" id="iseo_v3_cta_phone" name="iseo_v3_cta_phone" class="form-control" maxlength="40" placeholder="<?php esc_attr_e( 'e.g. 650-555-0100', 'improveseo' ); ?>">
-                        <span style="display:block;margin-top:6px;font-size:13px;"><?php esc_html_e( 'Send readers to:', 'improveseo' ); ?>
-                            <label style="margin:0 12px 0 6px;"><input type="radio" name="iseo_v3_cta_mode" value="link" checked> <?php esc_html_e( 'the link', 'improveseo' ); ?></label>
-                            <label style="margin-right:12px;"><input type="radio" name="iseo_v3_cta_mode" value="phone"> <?php esc_html_e( 'the phone', 'improveseo' ); ?></label>
-                            <label><input type="radio" name="iseo_v3_cta_mode" value="both"> <?php esc_html_e( 'both', 'improveseo' ); ?></label>
+                        <?php // type="text" (inputmode tel) so it takes the wizard's input style, which targets text inputs. ?>
+                        <input type="text" inputmode="tel" autocomplete="tel" id="iseo_v3_cta_phone" name="iseo_v3_cta_phone" class="form-control" maxlength="40" value="<?php echo esc_attr( $iseo_v3_s2['cta_phone'] ); ?>" data-saved="<?php echo esc_attr( $iseo_v3_s2['cta_phone'] ); ?>" placeholder="<?php esc_attr_e( 'e.g. 650-555-0100', 'improveseo' ); ?>">
+                        <span class="iseo-v3-cta-mode" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin-top:8px;padding:0 20px;font-size:15px;color:rgba(80,87,94,0.8);"><span><?php esc_html_e( 'Send readers to:', 'improveseo' ); ?></span>
+                            <label style="display:inline-flex;align-items:center;gap:6px;padding:0;margin:0;font-size:15px;cursor:pointer;"><input type="radio" name="iseo_v3_cta_mode" value="link" <?php checked( $iseo_v3_s2['cta_mode'], 'link' ); ?>> <?php esc_html_e( 'the link', 'improveseo' ); ?></label>
+                            <label style="display:inline-flex;align-items:center;gap:6px;padding:0;margin:0;font-size:15px;cursor:pointer;"><input type="radio" name="iseo_v3_cta_mode" value="phone" <?php checked( $iseo_v3_s2['cta_mode'], 'phone' ); ?>> <?php esc_html_e( 'the phone', 'improveseo' ); ?></label>
+                            <label style="display:inline-flex;align-items:center;gap:6px;padding:0;margin:0;font-size:15px;cursor:pointer;"><input type="radio" name="iseo_v3_cta_mode" value="both" <?php checked( $iseo_v3_s2['cta_mode'], 'both' ); ?>> <?php esc_html_e( 'both', 'improveseo' ); ?></label>
                         </span>
                     </div>
                     <?php endif; ?>
@@ -1773,6 +1781,12 @@ global $ai_modal_type;
 
             <div class="improveseo-sections_multi">
                 <!-- Step 1 Content -->
+                <?php
+                // Content v3 (bulk): the form follows the single wizard's field list where it applies to a
+                // whole project. Every v3 change below is behind this flag, so v2 renders as before.
+                $iseo_bulk_v3_on = function_exists( 'improveseo_content_v3_active' ) && improveseo_content_v3_active();
+                $iseo_bulk_s2    = $iseo_bulk_v3_on ? improveseo_business_step2_defaults() : array();
+                ?>
                 <div class="data_multi dataJSmulti_multi">
                     <div class="bulk-widths1170_multi">
                         <div class="improve-seo-form-global_multi">
@@ -1875,7 +1889,11 @@ global $ai_modal_type;
                                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
                                         <span class="iseo-info-tip-bubble iseo-info-tip-bubble--field is-interactive" role="tooltip">
                                             <strong>Set Your Tone of Voice</strong>
+                                            <?php if ( $iseo_bulk_v3_on ) : ?>
+                                            <?php esc_html_e( 'The writing style for every post in this project, prefilled from your Business details. For example, Professional suits most service businesses; Friendly or Encouraging suit readers who are worried about a problem.', 'improveseo' ); ?>
+                                            <?php else : ?>
                                             Choose the writing style for your audience. For example, &lsquo;Professional&rsquo; suits service businesses; &lsquo;Informational&rsquo; works well for how-to guides.
+                                            <?php endif; ?>
                                             <span class="iseo-tip-para"><a href="https://account.improveseoplugin.com/tutorial" target="_blank" rel="noopener noreferrer">Learn more about which tone of voice to choose</a></span>
                                         </span>
                                     </span>
@@ -1883,9 +1901,9 @@ global $ai_modal_type;
                                 <select class="form-control" name="content_type" id="cotnt_type"
                                     style="max-width: 100% !important; width: 100%;    padding: 10px 20px !important;">
                                     <!-- <option value="">Tone of Voice</option> -->
-                                    <?php if ( function_exists( 'improveseo_content_v3_active' ) && improveseo_content_v3_active() ) : // FD9: the seven tones under v3 ?>
+                                    <?php if ( $iseo_bulk_v3_on ) : // FD9: the seven tones under v3, prefilled from Business details ?>
                                     <?php foreach ( improveseo_v3_tone_labels() as $iseo_v3_tone_key => $iseo_v3_tone_label ) : ?>
-                                    <option value="<?php echo esc_attr( $iseo_v3_tone_key ); ?>"><?php echo esc_html( $iseo_v3_tone_label ); ?></option>
+                                    <option value="<?php echo esc_attr( $iseo_v3_tone_key ); ?>" <?php selected( $iseo_v3_tone_key, $iseo_bulk_s2['tone'] ); ?>><?php echo esc_html( $iseo_v3_tone_label ); ?></option>
                                     <?php endforeach; ?>
                                     <?php else : ?>
                                     <option value="friendly">Friendly</option>
@@ -1905,6 +1923,25 @@ global $ai_modal_type;
                                 <span id="error_cotnt_type" style="color: red;"></span>
                                 <div class="form-group col-md-1"></div>
                             </div>
+                            <?php if ( $iseo_bulk_v3_on ) : ?>
+                            <?php
+                            // Spec (FD5): the user no longer picks a title type; the Title prompt writes each
+                            // title from the search data. The one choice left for a whole project is to use
+                            // each keyword as its title. The hidden input keeps the stored field and the
+                            // validation (custom-plugin-script.js) unchanged: seed_option2 = written by AI,
+                            // seed_option1 = exact keyword (improveseo_bulk_v3_title()).
+                            ?>
+                            <div class="form-group" id="iseo_v3_bulk_title_wrap" style="padding-left:20px;">
+                                <input type="hidden" id="existing_select" name="select_exisiting_options" value="seed_option2">
+                                <label for="iseo_v3_bulk_exact_title" style="font-weight:400;cursor:pointer;">
+                                    <input type="checkbox" id="iseo_v3_bulk_exact_title" value="1"
+                                        onchange="document.getElementById('existing_select').value = this.checked ? 'seed_option1' : 'seed_option2';">
+                                    <?php esc_html_e( 'Use each keyword exactly as its title', 'improveseo' ); ?>
+                                </label>
+                                <span class="iseo-prefill-hint" style="font-size:12px;color:#888;display:block;"><?php esc_html_e( 'Unticked: each title is written for its keyword from what already ranks in search, in your searchers\' words.', 'improveseo' ); ?></span>
+                                <span id="error_existing_select" style="color: red;"></span>
+                            </div>
+                            <?php else : ?>
                             <label style="padding-left:20px;" for="existing_select">Select Title Type
                                 <span class="iseo-info-tip" tabindex="0" role="button" aria-label="Which title type should I choose?">
                                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
@@ -1924,7 +1961,22 @@ global $ai_modal_type;
                                 <option value="seed_option1">Exact Keyword as Title</option>
                             </select>
                             <span id="error_existing_select" style="color: red;"></span>
+                            <?php endif; ?>
                             <div class="form-group col-md-12" style="padding: 20px 0px !important;">
+                                <?php if ( $iseo_bulk_v3_on ) : ?>
+                                <?php
+                                // Spec: "Anything else to include for this post" (<anything_else>), here for every
+                                // post of the project. The AI-drafted context button is not offered under v3: its
+                                // text would reach the Writer as if the owner had given it (no-invention rule).
+                                ?>
+                                <label style="padding-left:20px;" for="exampleFormControlTextarea1"><?php esc_html_e( 'Anything else to include in these posts (optional)', 'improveseo' ); ?></label>
+                                <textarea class="form-control" id="exampleFormControlTextarea1" rows="3" maxlength="1000"
+                                    name="details_to_include" style=" max-width: 100% !important; width: 100%;"
+                                    placeholder="<?php esc_attr_e( 'e.g. Mention our free first consultation. Avoid talking about prices.', 'improveseo' ); ?>"
+                                    onkeypress="return countContent()" OnBlur="LimitText(this,1000,1)"></textarea>
+                                <span class="iseo-prefill-hint" style="font-size:12px;color:#888;display:block;padding-left:20px;"><?php esc_html_e( 'Written into every post of this project where it helps the reader. Your business details (description, what makes you stand out, proof) are added automatically.', 'improveseo' ); ?></span>
+                                <span id="countContent"></span>
+                                <?php else : ?>
                                 <?php // Replaced an info icon that carried its guidance in a title="" attribute only. ?>
                                 <label style="padding-left:20px;" for="sel1">Details to Include
                                     <span class="iseo-info-tip" tabindex="0" role="button" aria-label="Why should I add details?">
@@ -1945,6 +1997,7 @@ global $ai_modal_type;
                                         value="AI Generate Context Based On Keyword List">
                                     <span id="countContent"></span>
                                 </div>
+                                <?php endif; ?>
 
                             </div>
                             <div style="margin-top: 20px;" class="show_lists"><?php echo $list_to_send; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- assembled from fixed literals plus values escaped at insertion; escaping the whole string would print the tags. ?> </div>
@@ -2015,10 +2068,19 @@ global $ai_modal_type;
                                     <select class="form-control" name="content_lang" id="language"
                                         style="max-width: 100% !important;  padding: 10px 20px !important;">
 
-                                        
+                                        <?php if ( $iseo_bulk_v3_on ) : ?>
+                                        <?php
+                                        // FD1 parity: default is the site's WordPress language, else English (US).
+                                        $iseo_bulk_lang = improveseo_v3_default_language();
+                                        ?>
+                                        <option value="US English" <?php selected( $iseo_bulk_lang, 'US English' ); ?>><?php esc_html_e( 'English (US)', 'improveseo' ); ?></option>
+                                        <option value="UK English" <?php selected( $iseo_bulk_lang, 'UK English' ); ?>><?php esc_html_e( 'English (UK)', 'improveseo' ); ?></option>
+                                        <option value="German" <?php selected( $iseo_bulk_lang, 'German' ); ?>><?php esc_html_e( 'German', 'improveseo' ); ?></option>
+                                        <?php else : ?>
                                         <option value="US English">English (US)</option>
                                         <option value="UK English">English (Uk)</option>
                                         <option value="German">German (De)</option>
+                                        <?php endif; ?>
 
                                     </select>
                                 </div>
@@ -2035,12 +2097,37 @@ global $ai_modal_type;
                                     <label style="padding-left:20px;" for="iseo_v3_bulk_town"><?php esc_html_e( 'Target town', 'improveseo' ); ?></label>
                                     <select class="form-control" name="iseo_v3_bulk_town" id="iseo_v3_bulk_town" aria-describedby="iseo_v3_bulk_town_help"
                                         style="max-width: 100% !important;  padding: 10px 20px !important;">
+                                        <?php // FD3 parity (decided 2 Nov): no default; the user chooses before going on. ?>
+                                        <option value="" selected><?php esc_html_e( 'Choose a town…', 'improveseo' ); ?></option>
                                         <?php foreach ( $iseo_bulk_towns as $iseo_town ) : ?>
                                         <option value="<?php echo esc_attr( $iseo_town ); ?>"><?php echo esc_html( $iseo_town ); ?></option>
                                         <?php endforeach; ?>
                                         <option value="__none__"><?php esc_html_e( 'Not about a specific location', 'improveseo' ); ?></option>
                                     </select>
                                     <span id="iseo_v3_bulk_town_help" class="iseo-prefill-hint" style="font-size:12px;color:#888;display:block;padding-left:20px;"><?php esc_html_e( 'Every post in this project is written for this town. Add towns in Settings, Business details.', 'improveseo' ); ?></span>
+                                    <span id="error_iseo_v3_bulk_town" style="color:red; display:block; padding-left:20px;"></span>
+                                </div>
+                            </div>
+                            <?php endif; ?>
+
+                            <?php if ( $iseo_bulk_v3_on ) : ?>
+                            <?php
+                            // Spec, "Service to feature" (optional), for the whole project. Preselected with the
+                            // Business details main service, which every bulk post featured until now.
+                            $iseo_bulk_services = improveseo_business_services();
+                            $iseo_bulk_main_svc = trim( (string) get_option( 'improveseo_business_service', '' ) );
+                            ?>
+                            <div class="row">
+                                <div class="form-group col">
+                                    <label style="padding-left:20px;" for="iseo_v3_bulk_service"><?php esc_html_e( 'Service to feature (optional)', 'improveseo' ); ?></label>
+                                    <select class="form-control" name="iseo_v3_bulk_service" id="iseo_v3_bulk_service" aria-describedby="iseo_v3_bulk_service_help"
+                                        style="max-width: 100% !important;  padding: 10px 20px !important;">
+                                        <option value="__none__" <?php selected( '' === $iseo_bulk_main_svc ); ?>><?php esc_html_e( '— None —', 'improveseo' ); ?></option>
+                                        <?php foreach ( $iseo_bulk_services as $iseo_svc ) : ?>
+                                        <option value="<?php echo esc_attr( $iseo_svc ); ?>" <?php selected( $iseo_svc, $iseo_bulk_main_svc ); ?>><?php echo esc_html( $iseo_svc ); ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <span id="iseo_v3_bulk_service_help" class="iseo-prefill-hint" style="font-size:12px;color:#888;display:block;padding-left:20px;"><?php esc_html_e( 'Ties every post in this project to this service. Add services in Settings, Business details.', 'improveseo' ); ?></span>
                                 </div>
                             </div>
                             <?php endif; ?>
@@ -2062,7 +2149,7 @@ global $ai_modal_type;
                                         <textarea class="form-control" id="call_to_action_multi" rows="3" name="call_to_action"
                                             onkeypress="return countContentCallToAction()" onblur="LimitText(this,1000,2)"
                                             placeholder="What action would you like the reader of your content to take?"
-                                            style="max-width: 100% !important;"></textarea><span
+                                            style="max-width: 100% !important;"><?php echo $iseo_bulk_v3_on ? esc_textarea( $iseo_bulk_s2['cta_text'] ) : ''; ?></textarea><span
                                             id="countContentCallToAction"></span>
                                     </div>
                                     <div class="seo-form-field" style="margin-top:30px;">
@@ -2077,9 +2164,32 @@ global $ai_modal_type;
                                             </span>
                                         </label>
                                         <input type="text" id="cta_url_multi" name="cta_url" class="form-control"
+                                            <?php if ( $iseo_bulk_v3_on ) : ?>value="<?php echo esc_attr( $iseo_bulk_s2['cta_url'] ); ?>"<?php endif; ?>
                                             placeholder="https://example.com/contact" style="max-width:100% !important;">
                                         <span id="error_cta_url_multi" style="color:red; display:block; padding-left:20px;"></span>
                                     </div>
+                                    <?php if ( $iseo_bulk_v3_on ) : ?>
+                                    <?php // FD11 parity: the call to action sends readers to the link, the phone, or both. ?>
+                                    <div class="seo-form-field" id="iseo_v3_bulk_cta_phone_wrap" style="margin-top:30px;">
+                                        <label for="iseo_v3_bulk_cta_phone"><?php esc_html_e( 'Call to action phone (optional)', 'improveseo' ); ?></label>
+                                        <input type="text" inputmode="tel" autocomplete="tel" id="iseo_v3_bulk_cta_phone" name="iseo_v3_cta_phone" class="form-control" maxlength="40"
+                                            value="<?php echo esc_attr( $iseo_bulk_s2['cta_phone'] ); ?>" placeholder="<?php esc_attr_e( 'e.g. 650-555-0100', 'improveseo' ); ?>" style="max-width:100% !important;">
+                                        <span class="iseo-v3-cta-mode" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin-top:8px;padding:0 20px;font-size:15px;color:rgba(80,87,94,0.8);"><span><?php esc_html_e( 'Send readers to:', 'improveseo' ); ?></span>
+                                            <label style="display:inline-flex;align-items:center;gap:6px;padding:0;margin:0;font-size:15px;cursor:pointer;"><input type="radio" name="iseo_v3_cta_mode" value="link" <?php checked( $iseo_bulk_s2['cta_mode'], 'link' ); ?>> <?php esc_html_e( 'the link', 'improveseo' ); ?></label>
+                                            <label style="display:inline-flex;align-items:center;gap:6px;padding:0;margin:0;font-size:15px;cursor:pointer;"><input type="radio" name="iseo_v3_cta_mode" value="phone" <?php checked( $iseo_bulk_s2['cta_mode'], 'phone' ); ?>> <?php esc_html_e( 'the phone', 'improveseo' ); ?></label>
+                                            <label style="display:inline-flex;align-items:center;gap:6px;padding:0;margin:0;font-size:15px;cursor:pointer;"><input type="radio" name="iseo_v3_cta_mode" value="both" <?php checked( $iseo_bulk_s2['cta_mode'], 'both' ); ?>> <?php esc_html_e( 'both', 'improveseo' ); ?></label>
+                                        </span>
+                                    </div>
+                                    <p class="iseo-prefill-hint" id="iseo_v3_bulk_details_note" style="font-size:12px;color:#888;margin-top:20px;padding-left:20px;">
+                                        <?php
+                                        printf(
+                                            /* translators: %s: link to Settings, Business details */
+                                            esc_html__( 'These posts also use your Business details: niche, ideal client, description, what makes you stand out and proof. Edit them in %s.', 'improveseo' ),
+                                            '<a href="' . esc_url( admin_url( 'admin.php?page=improveseo_settings' ) ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Settings, Business details', 'improveseo' ) . '</a>'
+                                        );
+                                        ?>
+                                    </p>
+                                    <?php endif; ?>
                                 </div>
 
                             </div>
@@ -3341,6 +3451,10 @@ if ( 'single' !== $ai_modal_type ) {
         const dataSections = document.querySelectorAll(".data_multi");
         const prevButton = document.getElementById("prevStepButton_multi");
         const nextButton = document.getElementById("nextStepButton_multi");
+        // Content v3: the Target town message goes away as soon as a town is chosen.
+        jQuery(document).on('change', '#iseo_v3_bulk_town', function () {
+            if (this.value) { jQuery('#error_iseo_v3_bulk_town').text(''); }
+        });
 
         function updateSteps() {
             steps.forEach((step, index) => {
@@ -3562,6 +3676,17 @@ if ( 'single' !== $ai_modal_type ) {
             if (currentStep === 1) {
                 if (!normalizeAndValidateCtaUrl('#cta_url_multi', '#error_cta_url_multi')) {
                     return;
+                }
+                // Content v3, FD3 parity: a local business chooses the project's Target town (no
+                // default). The select only exists under v3 for a local business.
+                var $bulkTown = jQuery('#iseo_v3_bulk_town');
+                if ($bulkTown.length) {
+                    if (!$bulkTown.val()) {
+                        jQuery('#error_iseo_v3_bulk_town').text(<?php echo wp_json_encode( __( 'Choose the town these posts are about, or "Not about a specific location".', 'improveseo' ) ); ?>);
+                        $bulkTown.trigger('focus');
+                        return;
+                    }
+                    jQuery('#error_iseo_v3_bulk_town').text('');
                 }
             }
 

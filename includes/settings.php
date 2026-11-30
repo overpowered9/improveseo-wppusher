@@ -60,6 +60,12 @@ function improveseo_init_settings() {
 	// 11.1 (23 Nov 2026): "Proof you can back up" — what a post may claim about experience or track
 	// record (Planner, Writer, Cleanup and Repair get it as <proof>).
 	register_setting('improveseo_business_settings', 'improveseo_business_proof',        array( 'sanitize_callback' => 'improveseo_sanitize_business_long_text', 'default' => '' ));
+	// Single wizard spec (step 2): tone and the call to action are prefilled from Business details,
+	// and a change in the wizard is offered for saving. Used by the single and bulk wizards (v3).
+	register_setting('improveseo_business_settings', 'improveseo_business_tone',         array( 'sanitize_callback' => 'improveseo_sanitize_business_tone', 'default' => '' ));
+	register_setting('improveseo_business_settings', 'improveseo_business_cta_text',     array( 'sanitize_callback' => 'improveseo_sanitize_business_cta_text', 'default' => '' ));
+	register_setting('improveseo_business_settings', 'improveseo_business_cta_url',      array( 'sanitize_callback' => 'improveseo_sanitize_business_cta_url', 'default' => '' ));
+	register_setting('improveseo_business_settings', 'improveseo_business_cta_phone',    array( 'sanitize_callback' => 'improveseo_sanitize_business_cta_phone', 'default' => '' ));
 
 	// Featured image toggles
 	// NOTE: these live in their own settings group because they are saved from a

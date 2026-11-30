@@ -38,14 +38,21 @@ $improveseo_v3_options = array(
 	'improveseo_business_stand_out',
 	'improveseo_business_proof',
 	'improveseo_business_towns',
+	'improveseo_business_tone',
+	'improveseo_business_cta_text',
+	'improveseo_business_cta_url',
+	'improveseo_business_cta_phone',
 	'improveseo_content_v3_site_blueprint_prefs',
 );
 foreach ( $improveseo_v3_options as $improveseo_option ) {
 	delete_option( $improveseo_option );
 }
-// Each bulk project's Target town (improveseo_bulk_v3_town_<project id>).
-// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- one-time uninstall cleanup.
-$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( 'improveseo_bulk_v3_town_' ) . '%' ) );
+// Each bulk project's Target town and Service to feature (improveseo_bulk_v3_town_<project id>,
+// improveseo_bulk_v3_service_<project id>).
+foreach ( array( 'improveseo_bulk_v3_town_', 'improveseo_bulk_v3_service_' ) as $improveseo_prefix ) {
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- one-time uninstall cleanup.
+	$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( $improveseo_prefix ) . '%' ) );
+}
 
 // Transients: the server status and niche list caches, the Regulated notice, and the image
 // files each wizard session created (iseo_v3_files_<md5>).
