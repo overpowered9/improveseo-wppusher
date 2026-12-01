@@ -63,6 +63,12 @@ function btd_seed_option_label($val) {
         'seed_option2' => 'Smart Title (AI-Generated)',
         'seed_option3' => 'Question-Style Title (AI-Generated)',
     );
+    // Content v3: the bulk form offers only "use each keyword as its title" (seed_option1); otherwise
+    // the title is written for each keyword from what already ranks (stored as seed_option2).
+    if ( function_exists( 'improveseo_content_v3_active' ) && improveseo_content_v3_active() ) {
+        $map['seed_option1'] = 'Keyword used as the title';
+        $map['seed_option2'] = 'Written for each keyword (AI)';
+    }
     return isset($map[$val]) ? $map[$val] : btd_humanize($val);
 }
 
@@ -73,8 +79,43 @@ function btd_pov_label($val) {
         'First person plural (we,us,our,ours)'   => 'Business Voice ("we", "our")',
         'First person singular (I,me,my,mine)'   => 'Personal Voice ("I", "my")',
         'none'                                   => 'Auto (AI Decides)',
+        // Content v3 values (only the v3 wizards store these).
+        'we'                                     => 'We / our',
+        'i'                                      => 'I / my',
+        'business_name'                          => 'Business name only',
     );
     return isset($map[$val]) ? $map[$val] : btd_humanize($val);
+}
+
+/**
+ * Content v3 bulk projects store the call to action's phone and where it sends readers as extra
+ * lines next to "CTA URL:" (multiPostData()). Shown as separate items when present; a call to
+ * action without them is shown exactly as before.
+ *
+ * @return string|null Escaped text for a pre-wrap block, or null to keep the plain display.
+ */
+function btd_cta_v3_display($val) {
+    if ( ! function_exists( 'improveseo_split_cta_field' ) ) {
+        return null;
+    }
+    $cta = improveseo_split_cta_field( (string) $val );
+    if ( '' === ( $cta['phone'] ?? '' ) && '' === ( $cta['mode'] ?? '' ) ) {
+        return null;
+    }
+    $send = array( 'link' => 'the link', 'phone' => 'the phone', 'both' => 'the link and the phone' );
+    $lines = array();
+    if ( '' !== $cta['text'] ) {
+        $lines[] = $cta['text'];
+        $lines[] = '';
+    }
+    if ( '' !== $cta['url'] ) {
+        $lines[] = 'Link: ' . $cta['url'];
+    }
+    $lines[] = 'Phone: ' . $cta['phone'];
+    if ( isset( $send[ $cta['mode'] ] ) ) {
+        $lines[] = 'Send readers to: ' . $send[ $cta['mode'] ];
+    }
+    return esc_html( implode( "\n", $lines ) );
 }
 
 function btd_image_label($val) {
@@ -565,12 +606,13 @@ function btd_datetime($val) {
                 // left-aligned. The echo must butt directly against the tags.
                 ?>
                 <div class="btd-row btd-row-stacked">
-                    <div class="btd-label" style="margin-bottom: 6px;">Details to Include</div>
+                    <div class="btd-label" style="margin-bottom: 6px;"><?php echo ( function_exists( 'improveseo_content_v3_active' ) && improveseo_content_v3_active() ) ? esc_html__( 'Anything else to include', 'improveseo' ) : 'Details to Include'; ?></div>
                     <div class="btd-value <?php echo  empty($task->details_to_include) ? 'na' : '' ?>" style="white-space: pre-wrap;"><?php echo btd_val($task->details_to_include); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- helper escapes internally; wrapping again would double-encode ?></div>
                 </div>
                 <div class="btd-row btd-row-stacked" style="margin-top: 8px;">
                     <div class="btd-label" style="margin-bottom: 6px;">Call to Action</div>
-                    <div class="btd-value <?php echo  empty($task->call_to_action) ? 'na' : '' ?>" style="white-space: pre-wrap;"><?php echo btd_val($task->call_to_action); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- helper escapes internally; wrapping again would double-encode ?></div>
+                    <?php $btd_cta_v3 = btd_cta_v3_display( $task->call_to_action ); ?>
+                    <div class="btd-value <?php echo  empty($task->call_to_action) ? 'na' : '' ?>" style="white-space: pre-wrap;"><?php echo null !== $btd_cta_v3 ? $btd_cta_v3 : btd_val($task->call_to_action); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- both helpers escape internally; wrapping again would double-encode ?></div>
                 </div>
             </div>
         </div>
