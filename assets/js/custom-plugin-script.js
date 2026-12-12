@@ -561,85 +561,116 @@ function iseoRunContentGeneration() {
   // while it runs used to send a second request, which WordPress can queue behind the first, so
   // the server saw two separate generations and charged both (found in Content v3 QA, 14 Nov).
   if (window.iseoContentGenerationRunning) { return; }
-  window.iseoContentGenerationRunning = true;
-
-  jQuery("#loadingAIData").show();
 
   jQuery("#for_testing_only").css("display", "none");
 
-  var AItitle = jQuery(".resultdata").text();
+  jQuery("#ai_title").val(jQuery(".resultdata").text());
 
-  jQuery("#ai_title").val(AItitle);
+  iseoSendContentGeneration();
+}
 
-  console.log(AItitle);
+/** The writing screen, and with it the "one generation at a time" flag. */
+function iseoContentLoading(on) {
+  window.iseoContentGenerationRunning = !!on;
+  if (on) {
+    jQuery("#loadingAIData").show();
+  } else {
+    jQuery("#loadingAIData").hide();
+  }
+}
 
-  var form_inputValue = jQuery("#popup_form").serialize();
-  console.log(form_inputValue);
-  //  console.log(inputValue);
+function iseoSendContentGeneration(opts) {
+  var run = {
+    // The wizard says which writer it is on, so the site never changes a post to the other one
+    // without asking (modules/single_AI_post_function.php, getaaldata).
+    v3: !!(window.iseoContentV3 && window.iseoContentV3.active === "1"),
+    // Content v3: one id per article click, kept until an article arrives, so a retry after a
+    // timeout gets the article the server already made instead of paying for it again.
+    requestId: (window.iseoV3RequestId =
+      window.iseoV3RequestId || "iseo_rq_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12)),
+    refreshed: !!(opts && opts.refreshed)
+  };
+
+  iseoContentLoading(true);
 
   jQuery.ajax({
-    type: "POST", // or "GET" depending on your form method
+    type: "POST",
 
     url: ajaxUrl,
 
     dataType: "json",
 
     data: {
-      value: form_inputValue,
+      value: jQuery("#popup_form").serialize(),
       action: "getaaldata",
       nonce: typeof improveseo_vars !== "undefined" ? improveseo_vars.nonce : "",
-      // Content v3: one id per article click, kept until an article arrives, so a retry after a
-      // timeout gets the article the server already made instead of paying for it again.
-      request_id: (window.iseoV3RequestId =
-        window.iseoV3RequestId || "iseo_rq_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12)),
-    }, // Send the captured value to the server
-
-    complete: function () {
-      window.iseoContentGenerationRunning = false;
+      v3: run.v3 ? "1" : "0",
+      request_id: run.requestId
     },
 
-    success: function (response) {
-      // Handle the success response from the server
+    success: function (response, how, xhr) {
+      iseoContentAnswered(run, response, xhr, how);
+    },
 
-      // jQuery("#loadingImage").hide();
+    error: function (xhr, how) {
+      iseoContentAnswered(run, null, xhr, how);
+    }
+  });
+}
 
-      console.log("response of generate single ai", response);
+/**
+ * The answer to Generate, whatever it was. An article goes to the preview; anything else goes to
+ * assets/js/content-v3-errors.js, which shows the popup for it, or, when the request was only cut
+ * off, keeps the writing screen up and collects the article once the server has finished it.
+ * Nothing leaves the writing screen up on its own: a failed request used to, forever.
+ */
+function iseoContentAnswered(run, response, xhr, how) {
+  var errors = window.iseoErrors;
+  var answer = errors
+    ? errors.read(response, xhr, how)
+    : { ok: !!(response && response.success && response.data), data: response ? response.data : null };
+  var content = answer.ok && answer.data && answer.data.content != null ? String(answer.data.content) : "";
 
-      // A confirmed rejection (wrong API Key/Site Code, or a site code that belongs to a
-      // different one of the account's websites) gets the same connect-guard modal every
-      // other generation surface shows, instead of being dumped into the content preview
-      // as though it were the generated article.
-      if (response.data && response.data.content?.indexOf('ISEO_NOT_CONNECTED::') === 0) {
-        jQuery("#loadingAIData").hide();
-        if (typeof window.iseoShowConnectionGuard === 'function') {
-          window.iseoShowConnectionGuard();
-        } else {
-          showImproveSEONotification(
-            'error',
-            'Generation Error',
-            response.data.content.slice('ISEO_NOT_CONNECTED::'.length),
-            null
-          );
-        }
-        return;
-      }
+  // Two errors come as the article's text (v2): never shown as though they were the article.
+  var isError = !jQuery.trim(content) ||
+    content.indexOf("ISEO_NOT_CONNECTED::") === 0 ||
+    content.indexOf("Error: Content generation server returned error status: 402") !== -1;
+  if (answer.ok && !isError) {
+    iseoShowGeneratedArticle({ success: true, data: answer.data });
+    return;
+  }
 
-      // Check for insufficient credits error
-      if (response.success === false || response.data.content?.includes('Error: Content generation server returned error status: 402')) {
-        jQuery("#loadingAIData").hide();
-        if (response.data.content?.includes('402') || response.data.content?.includes('Insufficient') || response.data.content?.includes('credits') || response.data.content?.includes('trial')) {
-          improveseoShowCreditNotice(response.data.content, 'content');
-        } else {
-          showImproveSEONotification(
-            'error',
-            'Generation Error',
-            response.data.content || 'An error occurred during content generation.',
-            null
-          );
-        }
-        return;
-      }
+  if (!errors) {
+    iseoContentLoading(false);
+    showImproveSEONotification(
+      "error",
+      "Generation Error",
+      (response && response.data && (response.data.message || response.data.content)) || "The article could not be generated. Please try again.",
+      null
+    );
+    return;
+  }
 
+  errors.article(answer.ok ? errors.fromText(content) : answer.err, {
+    v3: run.v3,
+    requestId: run.requestId,
+    refreshed: run.refreshed,
+    loading: iseoContentLoading,
+    retry: iseoSendContentGeneration,
+    deliver: iseoShowGeneratedArticle
+  });
+}
+
+/** Step 4: the article that arrived. The writing screen goes away even if showing it fails. */
+function iseoShowGeneratedArticle(response) {
+  try {
+    iseoRenderGeneratedArticle(response);
+  } finally {
+    iseoContentLoading(false);
+  }
+}
+
+function iseoRenderGeneratedArticle(response) {
       // An article arrived: the next Generate or Regenerate is a new request.
       window.iseoV3RequestId = null;
 
@@ -690,10 +721,6 @@ function iseoRunContentGeneration() {
 
       // alert(response.data.search_data);
 
-      console.log(response.data.search_data);
-
-      console.log(response.data.content);
-
       //jQuery( "#butn" ).trigger( "click" );
 
       jQuery("#on-page-seo").prop("checked", true);
@@ -721,16 +748,6 @@ function iseoRunContentGeneration() {
       // var htmlContent = convertToHtml(content);
 
       //tinymce.activeEditor.insertContent(htmlContent);
-
-      jQuery("#loadingAIData").hide();
-    },
-
-    error: function (error) {
-      // Handle the error
-
-      console.log("error of generate single ai", error);
-    },
-  });
 }
 
 /**

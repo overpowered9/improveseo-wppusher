@@ -94,20 +94,20 @@ function getaaldata()
 	}
 
 	// ----- Content v3 (modules/content-v3.php) -----
-	// While v3 is active the article comes from the v3 route: the plan from Approve title is in the
-	// wizard session on the server. A server that says v3 is off returns null, and v2 runs below.
-	if ( function_exists( 'improveseo_content_v3_active' ) && improveseo_content_v3_active() ) {
-		$iseo_v3 = improveseo_content_v3_generate_article( $arr, $search_data );
-		if ( null !== $iseo_v3 ) {
-			improveseo_wizard_send_if_error( $iseo_v3['content'] );
-			wp_send_json_success( array(
-				'search_data'      => $search_data,
-				'content'          => $iseo_v3['content'],
-				'meta_title'       => $iseo_v3['meta_title'],
-				'meta_descreption' => $iseo_v3['meta_description'],
-				'v3'               => isset( $iseo_v3['v3'] ) ? $iseo_v3['v3'] : null,
-			) );
+	// The article comes from the v3 route when the WIZARD is on v3 (it says so: `v3`): the plan from
+	// Approve title is in its session on the server. The wizard turns it off only when the user
+	// chose the standard writer in a popup; nothing here moves a post to v2, and its credits,
+	// without asking. A page that does not say (an older script) follows the two switches.
+	$iseo_wizard_v3 = isset( $_POST['v3'] ) ? '1' === $_POST['v3'] : ( function_exists( 'improveseo_content_v3_active' ) && improveseo_content_v3_active() ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- compared to a literal.
+	if ( $iseo_wizard_v3 && function_exists( 'improveseo_content_v3_generate_article' ) ) {
+		if ( ! improveseo_content_v3_active() ) {
+			improveseo_content_v3_send_inactive();
 		}
+		$iseo_v3 = improveseo_content_v3_generate_article( $arr, $search_data );
+		if ( isset( $iseo_v3['error'] ) ) {
+			improveseo_content_v3_send_error( $iseo_v3['error']['message'], $iseo_v3['error']['status'], $iseo_v3['error']['code'] );
+		}
+		wp_send_json_success( improveseo_content_v3_wizard_answer( $search_data, $iseo_v3 ) );
 	}
 
 	// ----- v2 fields -----

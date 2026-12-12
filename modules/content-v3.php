@@ -4,12 +4,19 @@
  *
  * TWO SWITCHES. Content v3 runs only when the site's setting "Use Content v3" is on (Settings →
  * Content Features, option improveseo_content_v3, default off) AND the ImproveSEO server answers
- * GET /api/v1/content-v3/status with enabled: true (the server's CONTENT_V3_ENABLED). Anything
- * else — the setting off, the server off, the server unreachable — and every generation uses the
- * v2 pipeline exactly as before. Turning the server flag off is therefore the rollback.
+ * GET /api/v1/content-v3/status with enabled: true (the server's CONTENT_V3_ENABLED). With the
+ * setting off, or a server that says v3 is off, every generation uses the v2 pipeline exactly as
+ * before. Turning the server flag off is therefore the rollback.
+ *
+ * A server that cannot be reached says nothing either way (it sleeps when idle and takes up to a
+ * minute to wake): the last answer it gave counts for a day, and with no answer at all v3 is tried.
+ * A wizard that started on v3 never changes to v2 by itself: the user is asked.
  *
  * The server's answer is cached for five minutes (one minute after a failure) so a wizard load
  * does not wait on it; saving the setting clears the cache.
+ *
+ * ERRORS. Every failed call has one code (improveseo_content_v3_error_code()), sent to the wizard
+ * by improveseo_content_v3_send_error(); assets/js/content-v3-errors.js shows the popup for it.
  *
  * Every request carries the site's API key and site code; no secret of any provider is ever on
  * this side. Error messages come from the server already written for people (server
@@ -62,6 +69,8 @@ function improveseo_content_v3_request( $method, $path, $body = null, &$error = 
 	$site_code = get_option( 'improveseo_site_code' );
 	if ( empty( $api_key ) || empty( $site_code ) ) {
 		$error = __( 'Your ImproveSEO API Key or Site Code is not saved on this site.', 'improveseo' );
+		$code  = 'not_connected';
+		improveseo_content_v3_last_response( array( 'status' => 0, 'code' => $code ) );
 		return null;
 	}
 
@@ -96,7 +105,7 @@ function improveseo_content_v3_request( $method, $path, $body = null, &$error = 
 	$run = is_array( $body ) && ! empty( $body['session_key'] ) ? ' run=' . preg_replace( '/[^A-Za-z0-9_-]/', '', (string) $body['session_key'] ) : '';
 	if ( is_wp_error( $response ) ) {
 		error_log( 'improveseo_content_v3_request: HTTP error for ' . $path . $run . ' — ' . $response->get_error_message() );
-		$error = __( 'Could not reach the ImproveSEO server. Check this site\'s internet connection and try again.', 'improveseo' );
+		$error = __( 'Could not reach the ImproveSEO server. It may be starting up, which takes up to a minute. Please try again.', 'improveseo' );
 		improveseo_content_v3_last_response( array( 'status' => 0, 'code' => '' ) );
 		return null;
 	}
@@ -105,18 +114,31 @@ function improveseo_content_v3_request( $method, $path, $body = null, &$error = 
 	$data   = json_decode( wp_remote_retrieve_body( $response ), true );
 
 	if ( 200 !== $status || ! is_array( $data ) || empty( $data['success'] ) ) {
-		$code = is_array( $data ) && isset( $data['error'] ) && is_string( $data['error'] ) ? sanitize_key( $data['error'] ) : '';
+		$code = improveseo_content_v3_error_code( $status, $data );
 		error_log( 'improveseo_content_v3_request: failure path=' . $path . $run . ' | status=' . $status . ' | code=' . ( $code ? $code : 'unknown' ) );
 		if ( is_array( $data ) && ! empty( $data['message'] ) && is_string( $data['message'] ) ) {
-			$error = $data['message'];
-		} elseif ( 401 === $status || 403 === $status ) {
+			$error = sanitize_text_field( $data['message'] );
+		} elseif ( 'not_connected' === $code ) {
 			$error = __( 'ImproveSEO rejected this site\'s API Key or Site Code. Check them in Settings.', 'improveseo' );
-		} elseif ( 402 === $status ) {
+		} elseif ( 'insufficient_credits' === $code ) {
 			$error = __( 'You don\'t have enough credits for this post size. Buy more credits or choose a smaller size.', 'improveseo' );
+		} elseif ( 'rate_limited' === $code ) {
+			$error = __( 'Too many requests in a short time. Please wait a minute and try again.', 'improveseo' );
+		} elseif ( 'blocked' === $code ) {
+			$error = __( 'Something between this site and the ImproveSEO server blocked the request.', 'improveseo' );
+		} elseif ( 'not_available' === $code ) {
+			$error = __( 'The ImproveSEO server does not offer Content v3 right now.', 'improveseo' );
+		} elseif ( '' === $code ) {
+			$error = __( 'The ImproveSEO server is not answering. It may be starting up, which takes up to a minute. Please try again.', 'improveseo' );
 		} else {
 			$error = __( 'Something went wrong on the ImproveSEO server. Please try again.', 'improveseo' );
 		}
-		improveseo_content_v3_last_response( array( 'status' => $status, 'code' => $code ) );
+		improveseo_content_v3_last_response( array(
+			'status'      => $status,
+			'code'        => $code,
+			'retry_after' => is_array( $data ) && isset( $data['retry_after_seconds'] ) ? absint( $data['retry_after_seconds'] ) : 0,
+			'refund'      => is_array( $data ) && isset( $data['refund'] ) && is_string( $data['refund'] ) ? sanitize_key( $data['refund'] ) : '',
+		) );
 		return null;
 	}
 
@@ -129,24 +151,119 @@ function improveseo_content_v3_request( $method, $path, $body = null, &$error = 
  * outage (status 0 or 5xx: pause, don't count an attempt) from a real failure, and a switched-off
  * v3 (409) from an error. Pass an array to set it.
  *
- * @param array|null $set array( 'status' => int, 'code' => string ).
- * @return array{status: int, code: string}
+ * @param array|null $set array( 'status' => int, 'code' => string, 'retry_after' => int, 'refund' => string ).
+ * @return array{status: int, code: string, retry_after: int, refund: string}
  */
 function improveseo_content_v3_last_response( $set = null ) {
-	static $last = array( 'status' => -1, 'code' => '' );
+	static $last = array( 'status' => -1, 'code' => '', 'retry_after' => 0, 'refund' => '' );
 	if ( is_array( $set ) ) {
-		$last = array( 'status' => (int) $set['status'], 'code' => (string) $set['code'] );
+		$last = array(
+			'status'      => (int) $set['status'],
+			'code'        => (string) $set['code'],
+			'retry_after' => isset( $set['retry_after'] ) ? (int) $set['retry_after'] : 0,
+			'refund'      => isset( $set['refund'] ) ? (string) $set['refund'] : '',
+		);
 	}
 	return $last;
 }
 
 /**
+ * One code for a failed server answer. The v3 routes send theirs in `error`; everything in front of
+ * them (the account check, the rate limiter, the host's own error pages) sends a sentence, HTML or
+ * nothing, which is told apart here by the HTTP status.
+ *
+ * @param int   $status HTTP status.
+ * @param mixed $data   The decoded body, or null when it was not JSON.
+ * @return string A known code, or '' when a gateway answered instead of the server (502, 503, 504).
+ */
+function improveseo_content_v3_error_code( $status, $data ) {
+	$known = array( 'v3_disabled', 'v3_regulated_disabled', 'invalid_request', 'insufficient_credits', 'rate_limited', 'step_failed', 'timeout', 'service_unavailable', 'not_configured', 'session_expired', 'already_generating', 'server_error' );
+	$sent  = is_array( $data ) && isset( $data['error'] ) && is_string( $data['error'] ) ? $data['error'] : '';
+	if ( in_array( $sent, $known, true ) ) {
+		return $sent;
+	}
+	switch ( (int) $status ) {
+		case 401:
+			return 'not_connected';
+		case 403:
+			// Our server refuses a key or site code in JSON; an HTML 403 is a firewall on the way.
+			return is_array( $data ) ? 'not_connected' : 'blocked';
+		case 402:
+			return 'insufficient_credits';
+		case 404:
+		case 405:
+			return 'not_available';
+		case 400:
+		case 413:
+		case 422:
+			return 'invalid_request';
+		case 429:
+			return 'rate_limited';
+		case 502:
+		case 503:
+		case 504:
+			return '';
+	}
+	// 520 to 530: the CDN in front of the server could not reach it.
+	return $status >= 520 && $status <= 530 ? '' : 'server_error';
+}
+
+/**
+ * Answer a wizard request with an error the popup system understands (assets/js/content-v3-errors.js).
+ * Always HTTP 200: some hosts and CDNs replace the body of an error status with their own page,
+ * which would lose the message.
+ *
+ * @param string $message Plain sentence for the user.
+ * @param int    $status  HTTP status the ImproveSEO server answered (0 = not reached).
+ * @param string $code    improveseo_content_v3_error_code(), or '' (not reached / a gateway answered).
+ * @param array  $extra   More fields for the answer.
+ * @return void Sends the JSON and exits.
+ */
+function improveseo_content_v3_send_error( $message, $status = 0, $code = '', array $extra = array() ) {
+	$last = improveseo_content_v3_last_response();
+	if ( in_array( $code, array( 'v3_disabled', 'v3_regulated_disabled', 'not_available' ), true ) ) {
+		// The switch changed on the server: the next page load asks again.
+		improveseo_content_v3_forget_server_status();
+	}
+	if ( '' === $code ) {
+		$code = 'unreachable';
+	}
+	wp_send_json_error( array_merge(
+		array(
+			'message'     => (string) $message,
+			'content'     => (string) $message,
+			'code'        => $code,
+			'status'      => (int) $status,
+			'retry_after' => 'rate_limited' === $code ? (int) $last['retry_after'] : 0,
+			'refund'      => (string) $last['refund'],
+		),
+		$extra
+	) );
+}
+
+/**
+ * Content v3 is not active for this request although the wizard was opened with it on (the setting or
+ * the server's switch changed meanwhile): the wizard asks whether to use the standard writer.
+ *
+ * @return void Sends the JSON and exits.
+ */
+function improveseo_content_v3_send_inactive() {
+	if ( improveseo_content_v3_site_enabled() && improveseo_content_v3_server_enabled() && ! improveseo_content_v3_business_allowed() ) {
+		improveseo_content_v3_send_error( __( 'Content v3 is not available for your regulated business yet.', 'improveseo' ), 409, 'v3_regulated_disabled' );
+	}
+	improveseo_content_v3_send_error( __( 'Content v3 is switched off right now.', 'improveseo' ), 409, 'v3_disabled' );
+}
+
+/**
  * The server's Content v3 status, cached.
  *
- * @param bool $force Skip the cache.
- * @return array{enabled: bool, keyword_data: bool, disclaimer_niches: string[], reached: bool}
+ * `known` is false when the server could not be asked and has not answered in the last day either.
+ *
+ * @param bool $force   Skip the cache.
+ * @param int  $timeout Seconds to wait (a sleeping server takes up to a minute to wake).
+ * @return array{enabled: bool, known: bool, keyword_data: bool, disclaimer_niches: string[], reached: bool}
  */
-function improveseo_content_v3_server_status( $force = false ) {
+function improveseo_content_v3_server_status( $force = false, $timeout = 8 ) {
 	if ( ! $force ) {
 		$cached = get_transient( IMPROVESEO_CONTENT_V3_STATUS_TRANSIENT );
 		if ( is_array( $cached ) && isset( $cached['enabled'] ) ) {
@@ -156,12 +273,18 @@ function improveseo_content_v3_server_status( $force = false ) {
 
 	$error  = '';
 	$status = 0;
-	$data   = improveseo_content_v3_request( 'GET', '/api/v1/content-v3/status', null, $error, $status, 8 );
+	$code   = '';
+	$data   = improveseo_content_v3_request( 'GET', '/api/v1/content-v3/status', null, $error, $status, $timeout, $code );
+	// A server without the v3 routes is a definite "off", like one that answers enabled: false.
+	if ( null === $data && 'not_available' === $code ) {
+		$data = array( 'data' => array( 'enabled' => false ) );
+	}
 
 	if ( is_array( $data ) && isset( $data['data'] ) && is_array( $data['data'] ) ) {
 		$niches = isset( $data['data']['disclaimer_niches'] ) && is_array( $data['data']['disclaimer_niches'] ) ? $data['data']['disclaimer_niches'] : array();
 		$result = array(
 			'enabled'           => ! empty( $data['data']['enabled'] ),
+			'known'             => true,
 			'keyword_data'      => ! empty( $data['data']['keyword_data'] ),
 			// A3: niche/profile keys with a disclaimer text (a Regulated business needs one for v3).
 			'disclaimer_niches' => array_values( array_filter( array_map( 'sanitize_key', array_map( 'strval', $niches ) ) ) ),
@@ -175,11 +298,12 @@ function improveseo_content_v3_server_status( $force = false ) {
 
 	// The check failed (a slow server, a cold start, a network blip). B-8: keep the last answer the
 	// server gave (for up to a day) instead of switching v3 off for a minute; only a server that
-	// says v3 is off, or has never answered, means v2. Ask again in a minute.
+	// says v3 is off means v2 (see `known`). Ask again in a minute.
 	$last = get_option( 'improveseo_content_v3_last_good', array() );
 	if ( is_array( $last ) && isset( $last['enabled'], $last['at'] ) && time() - (int) $last['at'] < DAY_IN_SECONDS ) {
 		$result = array(
 			'enabled'           => ! empty( $last['enabled'] ),
+			'known'             => true,
 			'keyword_data'      => ! empty( $last['keyword_data'] ),
 			'disclaimer_niches' => isset( $last['disclaimer_niches'] ) && is_array( $last['disclaimer_niches'] ) ? $last['disclaimer_niches'] : array(),
 			'reached'           => false,
@@ -187,6 +311,7 @@ function improveseo_content_v3_server_status( $force = false ) {
 	} else {
 		$result = array(
 			'enabled'           => false,
+			'known'             => false,
 			'keyword_data'      => false,
 			'disclaimer_niches' => array(),
 			'reached'           => false,
@@ -214,13 +339,49 @@ function improveseo_content_v3_business_allowed() {
 }
 
 /**
- * Does the server have Content v3 switched on?
+ * Does the server have Content v3 switched on? A server that has not answered at all (asleep, or
+ * unreachable since yesterday) counts as on: this site's setting asks for v3, and the first v3
+ * request wakes the server or ends in a popup, where it used to write the post with v2 unasked.
  *
  * @return bool
  */
 function improveseo_content_v3_server_enabled() {
 	$s = improveseo_content_v3_server_status();
-	return ! empty( $s['enabled'] );
+	return ! empty( $s['enabled'] ) || ! improveseo_content_v3_server_known();
+}
+
+/**
+ * Has the server said whether Content v3 is on (now, or within the last day)?
+ *
+ * @return bool
+ */
+function improveseo_content_v3_server_known() {
+	$s = improveseo_content_v3_server_status();
+	return ! isset( $s['known'] ) || ! empty( $s['known'] );
+}
+
+/**
+ * Settings: "Use Content v3" was just switched on. Asks the server whether v3 will really run and
+ * says so, waiting long enough for a sleeping server to wake.
+ */
+add_action( 'wp_ajax_improveseo_v3_check', 'improveseo_ajax_v3_check' );
+function improveseo_ajax_v3_check() {
+	check_ajax_referer( 'improveseo_feature_toggles_nonce', 'nonce' );
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'improveseo' ) ), 403 );
+	}
+	$s    = improveseo_content_v3_server_status( true, 60 );
+	$last = improveseo_content_v3_last_response();
+	if ( 'not_connected' === $last['code'] ) {
+		$state = 'not_connected';
+	} elseif ( empty( $s['reached'] ) ) {
+		$state = 'unreachable';
+	} elseif ( empty( $s['enabled'] ) ) {
+		$state = 'off';
+	} else {
+		$state = improveseo_content_v3_business_allowed() ? 'on' : 'regulated';
+	}
+	wp_send_json_success( array( 'state' => $state ) );
 }
 
 /**
@@ -537,20 +698,6 @@ function improveseo_content_v3_post_text( $key, $max = 200 ) {
 }
 
 /**
- * The server answered 409 v3_disabled: forget the cached status so the next page load uses v2,
- * and tell the browser to fall back now.
- *
- * @param int $status HTTP status of the failed request.
- * @return void
- */
-function improveseo_content_v3_maybe_fallback( $status ) {
-	if ( 409 === (int) $status ) {
-		improveseo_content_v3_forget_server_status();
-		wp_send_json_success( array( 'fallback' => 'v2' ) );
-	}
-}
-
-/**
  * The niche to send: the Business details niche key when set; otherwise the wizard's niche select
  * key (v2 list, which the server maps), or the "Other" text the user typed.
  *
@@ -627,20 +774,20 @@ function improveseo_ajax_v3_generate_title() {
 		wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'improveseo' ) ), 403 );
 	}
 	if ( ! improveseo_content_v3_active() ) {
-		wp_send_json_success( array( 'fallback' => 'v2' ) );
+		improveseo_content_v3_send_inactive();
 	}
 
 	$session_key = improveseo_content_v3_session_key( isset( $_POST['session_key'] ) ? $_POST['session_key'] : '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- sanitized in improveseo_content_v3_session_key().
 	$keyword     = improveseo_content_v3_post_text( 'seed_keyword', 200 );
 	if ( '' === $session_key || '' === $keyword ) {
-		wp_send_json_error( array( 'message' => __( 'Please enter a seed keyword.', 'improveseo' ) ), 400 );
+		improveseo_content_v3_send_error( __( 'Please enter a seed keyword.', 'improveseo' ), 400, 'invalid_request' );
 	}
 
 	$reach        = improveseo_business_reach();
 	$not_about    = isset( $_POST['not_about_location'] ) && '1' === $_POST['not_about_location']; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- compared to a literal.
 	$target_town  = $not_about ? '' : improveseo_content_v3_post_text( 'target_town', 120 );
 	if ( 'local' === $reach && ! $not_about && '' === $target_town ) {
-		wp_send_json_error( array( 'message' => __( 'Choose the town this post is about, or "Not about a specific location".', 'improveseo' ) ), 400 );
+		improveseo_content_v3_send_error( __( 'Choose the town this post is about, or "Not about a specific location".', 'improveseo' ), 400, 'invalid_request' );
 	}
 
 	$body = array(
@@ -672,10 +819,10 @@ function improveseo_ajax_v3_generate_title() {
 
 	$error  = '';
 	$status = 0;
-	$data   = improveseo_content_v3_request( 'POST', '/api/v1/content-v3/wizard/title', $body, $error, $status, 240 );
+	$code   = '';
+	$data   = improveseo_content_v3_request( 'POST', '/api/v1/content-v3/wizard/title', $body, $error, $status, 240, $code );
 	if ( ! is_array( $data ) ) {
-		improveseo_content_v3_maybe_fallback( $status );
-		wp_send_json_error( array( 'message' => $error ), $status ? $status : 502 );
+		improveseo_content_v3_send_error( $error, $status, $code );
 	}
 	$d = isset( $data['data'] ) && is_array( $data['data'] ) ? $data['data'] : array();
 	wp_send_json_success( array(
@@ -716,8 +863,82 @@ function improveseo_ajax_v3_town_check() {
 }
 
 /**
+ * The wizard's error popups, on the post wizard screen whichever writer it uses (the Generate button
+ * is shared). Strings here, behaviour in assets/js/content-v3-errors.js.
+ *
+ * @return void
+ */
+function improveseo_generation_errors_enqueue() {
+	$ver = function_exists( 'improveseo_asset_ver' ) ? improveseo_asset_ver( 'assets/js/content-v3-errors.js' ) : null;
+	wp_enqueue_script( 'improveseo-generation-errors', IMPROVESEO_DIR . '/assets/js/content-v3-errors.js', array( 'jquery', 'improveseo-popups' ), $ver, true );
+	wp_localize_script( 'improveseo-generation-errors', 'iseoErrorsConfig', array(
+		'ajaxUrl'  => admin_url( 'admin-ajax.php' ),
+		'nonce'    => wp_create_nonce( 'improveseo_ajax' ),
+		'loginUrl' => wp_login_url( admin_url() ),
+		'buyUrl'   => 'https://account.improveseoplugin.com/',
+		'i18n'     => array(
+			'tryAgain'          => __( 'Try again', 'improveseo' ),
+			'ok'                => __( 'OK', 'improveseo' ),
+			'standardWriter'    => __( 'Use the standard writer', 'improveseo' ),
+			'planAgain'         => __( 'Plan again and continue', 'improveseo' ),
+			'buyCredits'        => __( 'Buy credits', 'improveseo' ),
+			'logIn'             => __( 'Log in', 'improveseo' ),
+			'checkAgain'        => __( 'Check again', 'improveseo' ),
+			'failedTitle'       => __( 'Something went wrong', 'improveseo' ),
+			'articleTitle'      => __( 'Article not generated', 'improveseo' ),
+			'generic'           => __( 'Something went wrong. Please try again. If it keeps happening, contact support.', 'improveseo' ),
+			'refunded'          => __( 'Your credits were refunded.', 'improveseo' ),
+			'refundPending'     => __( 'Your credits will be refunded automatically.', 'improveseo' ),
+			'notCharged'        => __( 'You were not charged.', 'improveseo' ),
+			'offlineTitle'      => __( 'You are offline', 'improveseo' ),
+			'offline'           => __( 'Check your internet connection, then try again. Nothing you have entered is lost.', 'improveseo' ),
+			'loginTitle'        => __( 'Please log in again', 'improveseo' ),
+			'login'             => __( 'Your WordPress login has expired. Log in again in a new tab, then come back here and try again. Nothing you have entered is lost.', 'improveseo' ),
+			'forbiddenTitle'    => __( 'Not allowed', 'improveseo' ),
+			'forbidden'         => __( 'Your WordPress account is not allowed to generate posts. Please ask an administrator of this site.', 'improveseo' ),
+			'hostTitle'         => __( 'Your website stopped answering', 'improveseo' ),
+			'hostCut'           => __( 'Your website did not finish the request. Please try again. If it keeps happening, ask your web host to allow longer requests.', 'improveseo' ),
+			'hostBlockedTitle'  => __( 'Your website blocked the request', 'improveseo' ),
+			'hostBlocked'       => __( 'A security plugin or firewall on this website blocked the request. Please try again. If it keeps happening, check your security plugin or ask your web host.', 'improveseo' ),
+			'wpErrorTitle'      => __( 'Your website reported an error', 'improveseo' ),
+			'wpError'           => __( 'WordPress could not finish the request. Please try again. If it keeps happening, check your website\'s error log or contact support.', 'improveseo' ),
+			'creditsTitle'      => __( 'Not enough credits', 'improveseo' ),
+			'creditsAfter'      => __( 'Buy credits, then come back to this page and try again.', 'improveseo' ),
+			'trialTitle'        => __( 'Free trial ended', 'improveseo' ),
+			'trial'             => __( 'Your free trial has ended. Upgrade your plan to keep generating; any credits you purchased are still usable.', 'improveseo' ),
+			'v3OffTitle'        => __( 'Content v3 is switched off', 'improveseo' ),
+			'v3Off'             => __( 'Content v3 is not switched on right now. You can write this post with the standard writer instead, for its usual credits, or try again later.', 'improveseo' ),
+			'v3RegulatedTitle'  => __( 'Content v3 is not available', 'improveseo' ),
+			'v3Regulated'       => __( 'Content v3 is not available for your regulated business yet. You can write this post with the standard writer instead, for its usual credits.', 'improveseo' ),
+			'notAvailableTitle' => __( 'Not available right now', 'improveseo' ),
+			'unreachableTitle'  => __( 'The ImproveSEO server is not answering', 'improveseo' ),
+			'unreachable'       => __( 'It may be starting up, which takes up to a minute. Please try again in a moment.', 'improveseo' ),
+			'blockedTitle'      => __( 'The request was blocked', 'improveseo' ),
+			'blocked'           => __( 'A firewall between this website and the ImproveSEO server blocked the request. Please try again. If it keeps happening, ask your web host to allow requests to ImproveSEO.', 'improveseo' ),
+			'busyTitle'         => __( 'The writing service is busy', 'improveseo' ),
+			'slowTitle'         => __( 'This took too long', 'improveseo' ),
+			'tooManyTitle'      => __( 'Too many requests', 'improveseo' ),
+			'tooMany'           => __( 'Too many requests in a short time. Please wait a minute and try again.', 'improveseo' ),
+			/* translators: %s: number of seconds. */
+			'waitSeconds'       => __( 'You can try again in %s seconds.', 'improveseo' ),
+			'checkTitle'        => __( 'Please check your input', 'improveseo' ),
+			'expiredTitle'      => __( 'The plan for this post has expired', 'improveseo' ),
+			'expired'           => __( 'We will research and plan it again, then write the article. Planning is free, and your answers stay.', 'improveseo' ),
+			'runningTitle'      => __( 'This post is already being written', 'improveseo' ),
+			'stillWritingTitle' => __( 'Still writing your article', 'improveseo' ),
+			'stillWriting'      => __( 'The connection was cut off, but the article is still being written. It will appear here when it is ready: please keep this page open.', 'improveseo' ),
+			'waitingTitle'      => __( 'Still waiting for your article', 'improveseo' ),
+			'waiting'           => __( 'It is taking much longer than usual. Check again in a moment: if the article is finished it will appear here, and you are not charged twice.', 'improveseo' ),
+			'paidAgain'         => __( 'If the article was finished before the connection was cut off, trying again uses credits again.', 'improveseo' ),
+			'lostTitle'         => __( 'The article was not started', 'improveseo' ),
+			'lost'              => __( 'The request did not reach the ImproveSEO server, so you were not charged. Please try again.', 'improveseo' ),
+		),
+	) );
+}
+
+/**
  * The v3 wizard script, on the post wizard screen only and only while v3 is active, so a site with
- * v3 off loads exactly what it loaded before.
+ * v3 off loads only the error popups.
  */
 add_action( 'admin_enqueue_scripts', 'improveseo_content_v3_enqueue', 20 );
 function improveseo_content_v3_enqueue() {
@@ -725,11 +946,12 @@ function improveseo_content_v3_enqueue() {
 	if ( ! isset( $_GET['page'] ) || 'improveseo_posting' !== sanitize_key( wp_unslash( $_GET['page'] ) ) ) {
 		return;
 	}
+	improveseo_generation_errors_enqueue();
 	if ( ! improveseo_content_v3_active() ) {
 		return;
 	}
 	$ver = function_exists( 'improveseo_asset_ver' ) ? improveseo_asset_ver( 'assets/js/content-v3-wizard.js' ) : null;
-	wp_enqueue_script( 'improveseo-content-v3-wizard', IMPROVESEO_DIR . '/assets/js/content-v3-wizard.js', array( 'jquery' ), $ver, true );
+	wp_enqueue_script( 'improveseo-content-v3-wizard', IMPROVESEO_DIR . '/assets/js/content-v3-wizard.js', array( 'jquery', 'improveseo-generation-errors' ), $ver, true );
 	wp_localize_script( 'improveseo-content-v3-wizard', 'iseoContentV3', array(
 		'active'  => '1',
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
@@ -750,6 +972,11 @@ function improveseo_content_v3_enqueue() {
 			'keywordHeading' => __( 'Seed Keyword Required', 'improveseo' ),
 			'townHeading'    => __( 'Target town required', 'improveseo' ),
 			'genericError'   => __( 'We couldn\'t generate a title. Please try again.', 'improveseo' ),
+			'tryAgain'       => __( 'Try again', 'improveseo' ),
+			'typeOwn'        => __( 'Type my own title', 'improveseo' ),
+			'typeOwnHint'    => __( 'You can also close this and type your own title.', 'improveseo' ),
+			'standardOn'     => __( 'This post now uses the standard writer', 'improveseo' ),
+			'standardOnSize' => __( 'Check the post size and its price, then continue.', 'improveseo' ),
 			'planning'          => __( 'Planning your article...', 'improveseo' ),
 			'planningMsg'       => __( 'Researching the topic and planning the article. This can take up to a minute.', 'improveseo' ),
 			'planFailed'        => __( 'We couldn\'t plan the article this time. Please try again.', 'improveseo' ),
@@ -777,7 +1004,7 @@ function improveseo_content_v3_enqueue() {
 			'leaveStay'         => __( 'Stay', 'improveseo' ),
 			'leaveLeave'        => __( 'Leave', 'improveseo' ),
 			'reviewTitle'       => __( 'Please check this article', 'improveseo' ),
-			'reviewLead'        => __( 'We wrote this article twice, but it still misses some of our quality checks:', 'improveseo' ),
+			'reviewLead'        => __( 'The article is ready, but it misses some of our quality checks:', 'improveseo' ),
 			'useAnyway'         => __( 'Use anyway', 'improveseo' ),
 			'regenerate'        => __( 'Regenerate', 'improveseo' ),
 			// Task 1 (23 Nov 2026): Approve title on step 1, the save prompt, credits on Next, meta on Approve Content.
@@ -796,8 +1023,8 @@ function improveseo_content_v3_enqueue() {
 			'creditHeading'     => __( 'Credits for this post', 'improveseo' ),
 			/* translators: 1: size name, 2: number of credits. */
 			'creditConfirm'     => __( 'A %1$s post uses %2$s credits when it is generated. Continue?', 'improveseo' ),
-			/* translators: %s: size name. */
-			'creditConfirmNoPrice' => __( 'A %s post is charged when it is generated. Continue?', 'improveseo' ),
+			/* translators: 1: size name. */
+			'creditConfirmNoPrice' => __( 'A %1$s post is charged when it is generated. Continue?', 'improveseo' ),
 			'continue'          => __( 'Continue', 'improveseo' ),
 			'cancel'            => __( 'Cancel', 'improveseo' ),
 			'saveHeading'       => __( 'Save these to your Business details?', 'improveseo' ),
@@ -805,6 +1032,7 @@ function improveseo_content_v3_enqueue() {
 			'saveTicked'        => __( 'Save ticked and continue', 'improveseo' ),
 			'saveSkip'          => __( 'Continue without saving', 'improveseo' ),
 			'saveDone'          => __( 'Saved to Business details.', 'improveseo' ),
+			'saveFailed'        => __( 'These could not be saved to Business details. This post still uses them; you can add them in Settings later.', 'improveseo' ),
 			'labelTown'         => __( 'New town', 'improveseo' ),
 			'labelService'      => __( 'New service', 'improveseo' ),
 			'labelIdealClient'  => __( 'Ideal client', 'improveseo' ),
@@ -818,8 +1046,10 @@ function improveseo_content_v3_enqueue() {
 			'labelCtaPhone'     => __( 'Call to action phone', 'improveseo' ),
 			'metaWriting'       => __( 'Writing the meta title and description...', 'improveseo' ),
 			'metaWritingMsg'    => __( 'Written from the article you approved.', 'improveseo' ),
-			'metaFailed'        => __( 'We could not write the meta title and description this time. You can type them on this step.', 'improveseo' ),
+			'metaFailed'        => __( 'We could not write the meta title and description this time.', 'improveseo' ),
 			'metaFailedHeading' => __( 'Meta not written', 'improveseo' ),
+			'metaTypeHint'      => __( 'Your article is safe, and you can type them yourself on the next step.', 'improveseo' ),
+			'metaTypeMyself'    => __( 'Type them myself', 'improveseo' ),
 			'newServiceEmpty'   => __( 'Type the service, or choose "— None —".', 'improveseo' ),
 		),
 	) );
@@ -836,17 +1066,17 @@ function improveseo_ajax_v3_approve_title() {
 		wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'improveseo' ) ), 403 );
 	}
 	if ( ! improveseo_content_v3_active() ) {
-		wp_send_json_success( array( 'fallback' => 'v2' ) );
+		improveseo_content_v3_send_inactive();
 	}
 
 	$session_key = improveseo_content_v3_session_key( isset( $_POST['session_key'] ) ? $_POST['session_key'] : '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- sanitized in improveseo_content_v3_session_key().
 	$keyword     = improveseo_content_v3_post_text( 'seed_keyword', 200 );
 	$title       = improveseo_content_v3_post_text( 'title', 300 );
 	if ( '' === $session_key || '' === $keyword ) {
-		wp_send_json_error( array( 'message' => __( 'Please enter a seed keyword.', 'improveseo' ) ), 400 );
+		improveseo_content_v3_send_error( __( 'Please enter a seed keyword.', 'improveseo' ), 400, 'invalid_request' );
 	}
 	if ( '' === $title ) {
-		wp_send_json_error( array( 'message' => __( 'Please write or generate a title first.', 'improveseo' ) ), 400 );
+		improveseo_content_v3_send_error( __( 'Please write or generate a title first.', 'improveseo' ), 400, 'invalid_request' );
 	}
 
 	$reach       = improveseo_business_reach();
@@ -888,11 +1118,11 @@ function improveseo_ajax_v3_approve_title() {
 
 	$error  = '';
 	$status = 0;
+	$code   = '';
 	// Research (up to 3 Perplexity attempts) and the Planner (up to 3) can take a while.
-	$data = improveseo_content_v3_request( 'POST', '/api/v1/content-v3/wizard/approve', $body, $error, $status, 420 );
+	$data = improveseo_content_v3_request( 'POST', '/api/v1/content-v3/wizard/approve', $body, $error, $status, 420, $code );
 	if ( ! is_array( $data ) ) {
-		improveseo_content_v3_maybe_fallback( $status );
-		wp_send_json_error( array( 'message' => $error ), $status ? $status : 502 );
+		improveseo_content_v3_send_error( $error, $status, $code );
 	}
 	$d    = isset( $data['data'] ) && is_array( $data['data'] ) ? $data['data'] : array();
 	$plan = isset( $d['plan'] ) && is_array( $d['plan'] ) ? $d['plan'] : array();
@@ -954,18 +1184,19 @@ function improveseo_ajax_v3_meta() {
 		wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'improveseo' ) ), 403 );
 	}
 	if ( ! improveseo_content_v3_active() ) {
-		wp_send_json_success( array( 'fallback' => 'v2' ) );
+		improveseo_content_v3_send_inactive();
 	}
 	$session_key = improveseo_content_v3_session_key( isset( $_POST['session_key'] ) ? $_POST['session_key'] : '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- validated by improveseo_content_v3_session_key().
 	$content     = isset( $_POST['content'] ) ? wp_kses_post( wp_unslash( (string) $_POST['content'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized by wp_kses_post().
 	if ( '' === $session_key || '' === trim( wp_strip_all_tags( $content ) ) ) {
-		wp_send_json_error( array( 'message' => __( 'The article is empty.', 'improveseo' ) ), 400 );
+		improveseo_content_v3_send_error( __( 'The article is empty.', 'improveseo' ), 400, 'invalid_request' );
 	}
 	$error  = '';
 	$status = 0;
-	$data   = improveseo_content_v3_request( 'POST', '/api/v1/content-v3/meta', array( 'session_key' => $session_key, 'content' => $content ), $error, $status, 120 );
+	$code   = '';
+	$data   = improveseo_content_v3_request( 'POST', '/api/v1/content-v3/meta', array( 'session_key' => $session_key, 'content' => $content ), $error, $status, 120, $code );
 	if ( ! is_array( $data ) ) {
-		wp_send_json_error( array( 'message' => $error ), $status ? $status : 502 );
+		improveseo_content_v3_send_error( $error, $status, $code );
 	}
 	$d = isset( $data['data'] ) && is_array( $data['data'] ) ? $data['data'] : array();
 	wp_send_json_success( array(
@@ -1175,8 +1406,9 @@ function improveseo_content_v3_niches( $force = false ) {
 	if ( is_array( $cached ) && ! empty( $cached['niches'] ) ) {
 		return $cached;
 	}
-	// B-5: the server answers the niche list only while Content v3 is on; no request otherwise.
-	if ( ! improveseo_content_v3_site_enabled() || ! improveseo_content_v3_server_enabled() ) {
+	// B-5: the server answers the niche list only while Content v3 is on; no request otherwise (nor
+	// to a server that did not answer the status check a moment ago).
+	if ( ! improveseo_content_v3_site_enabled() || ! improveseo_content_v3_server_enabled() || ! improveseo_content_v3_server_known() ) {
 		return null;
 	}
 	$error  = '';
@@ -1376,17 +1608,25 @@ function improveseo_regulated_notice() {
 
 /**
  * The v3 article for the single wizard. Called from getaaldata() (single_AI_post_function.php)
- * while v3 is active. Returns the same keys createAIpost2() returns, plus 'v3'; error texts use the
- * same sentinels the wizard's JS already handles (402 credit notice, ISEO_NOT_CONNECTED::).
+ * while v3 is active. Returns the same keys createAIpost2() returns, plus 'v3'. A failure has an
+ * 'error' key instead (message, status, code): see improveseo_content_v3_send_error().
  *
  * @param array  $arr   The wizard form, parsed.
  * @param string $title The approved title.
- * @return array|null Null when the server answered that v3 is off: the caller runs v2 instead.
+ * @return array
  */
 function improveseo_content_v3_generate_article( array $arr, $title ) {
+	$failed = function ( $message, $status, $code ) {
+		return array(
+			'content'          => 'Error: ' . $message,
+			'meta_title'       => '',
+			'meta_description' => '',
+			'error'            => array( 'message' => $message, 'status' => (int) $status, 'code' => (string) $code ),
+		);
+	};
 	$session_key = improveseo_content_v3_session_key( isset( $arr['target_key'] ) ? $arr['target_key'] : '' );
 	if ( '' === $session_key ) {
-		return array( 'content' => 'Error: ' . __( 'The wizard session could not be identified. Please reload the page and start again.', 'improveseo' ), 'meta_title' => '', 'meta_description' => '' );
+		return $failed( __( 'The wizard session could not be identified. Please reload the page and start again.', 'improveseo' ), 400, 'invalid_request' );
 	}
 	$text = function ( $key, $max = 600 ) use ( $arr ) {
 		$v = isset( $arr[ $key ] ) && is_string( $arr[ $key ] ) ? trim( sanitize_textarea_field( wp_unslash( $arr[ $key ] ) ) ) : '';
@@ -1496,22 +1736,20 @@ function improveseo_content_v3_generate_article( array $arr, $title ) {
 	$code   = '';
 	$data   = improveseo_content_v3_request( 'POST', '/api/v1/content-v3/article', $body, $error, $status, 600, $code );
 	if ( ! is_array( $data ) ) {
-		// v3 switched off on the server, or (A3) a Regulated business without a disclaimer text yet:
-		// forget the cached status and let the caller generate through v2.
-		if ( 409 === $status && in_array( $code, array( 'v3_disabled', 'v3_regulated_disabled' ), true ) ) {
-			improveseo_content_v3_forget_server_status();
-			return null;
-		}
-		if ( 401 === $status || 403 === $status ) {
-			return array( 'content' => 'ISEO_NOT_CONNECTED::' . $error, 'meta_title' => '', 'meta_description' => '' );
-		}
-		if ( 402 === $status ) {
-			return array( 'content' => 'Error: Content generation server returned error status: 402 — ' . $error, 'meta_title' => '', 'meta_description' => '' );
-		}
-		return array( 'content' => 'Error: ' . $error, 'meta_title' => '', 'meta_description' => '' );
+		return $failed( $error, $status, $code );
 	}
 
-	$d      = isset( $data['data'] ) && is_array( $data['data'] ) ? $data['data'] : array();
+	$article = improveseo_content_v3_article_payload( isset( $data['data'] ) && is_array( $data['data'] ) ? $data['data'] : array() );
+	return null === $article ? $failed( __( 'The article came back empty. Please try again.', 'improveseo' ), 200, 'empty' ) : $article;
+}
+
+/**
+ * The server's article answer, as the wizard reads it.
+ *
+ * @param array $d The answer's data.
+ * @return array|null Null when there is no article text in it: an error, never a post (B-1).
+ */
+function improveseo_content_v3_article_payload( array $d ) {
 	$review = isset( $d['review'] ) && is_array( $d['review'] ) ? $d['review'] : array();
 	$issues = array();
 	foreach ( (array) ( isset( $review['issues'] ) ? $review['issues'] : array() ) as $issue ) {
@@ -1530,11 +1768,11 @@ function improveseo_content_v3_generate_article( array $arr, $title ) {
 	if ( function_exists( 'improveseo_normalize_faq_markup' ) ) {
 		$content = improveseo_normalize_faq_markup( $content );
 	}
+	if ( '' === trim( wp_strip_all_tags( $content ) ) ) {
+		return null;
+	}
 	return array(
-		// An empty article is an error, never a post (B-1: the wizard shows it as a notice).
-		'content'          => '' === trim( wp_strip_all_tags( $content ) )
-			? 'Error: ' . __( 'The article came back empty. Please try again.', 'improveseo' )
-			: '<div class="main-content-section-improveseo">' . $content . '</div>',
+		'content'          => '<div class="main-content-section-improveseo">' . $content . '</div>',
 		'meta_title'       => isset( $d['meta_title'] ) ? sanitize_text_field( (string) $d['meta_title'] ) : '',
 		'meta_description' => isset( $d['meta_description'] ) ? sanitize_text_field( (string) $d['meta_description'] ) : '',
 		'v3'               => array(
@@ -1548,6 +1786,85 @@ function improveseo_content_v3_generate_article( array $arr, $title ) {
 			'not_fixed'     => improveseo_v3_not_fixed_messages( $d ),
 		),
 	);
+}
+
+/**
+ * getaaldata()'s success answer, which the wizard puts on step 4.
+ *
+ * @param string $title   The post's title.
+ * @param array  $article improveseo_content_v3_article_payload().
+ * @return array
+ */
+function improveseo_content_v3_wizard_answer( $title, array $article ) {
+	return array(
+		'search_data'      => $title,
+		'content'          => $article['content'],
+		'meta_title'       => $article['meta_title'],
+		'meta_descreption' => $article['meta_description'],
+		'v3'               => isset( $article['v3'] ) ? $article['v3'] : null,
+	);
+}
+
+/**
+ * What became of one click on Generate. Writing an article takes minutes, and a web host often cuts
+ * a request that long: the browser (or this site) then loses the answer while the server goes on,
+ * finishes and charges. The wizard asks here until the run ends, and shows the finished article.
+ *
+ * Answers `state`: running, succeeded (with `article`, as getaaldata() answers it), failed (with the
+ * error fields) or unknown (the click never reached the server).
+ */
+add_action( 'wp_ajax_improveseo_v3_article_status', 'improveseo_ajax_v3_article_status' );
+function improveseo_ajax_v3_article_status() {
+	check_ajax_referer( 'improveseo_ajax', 'nonce' );
+	if ( ! improveseo_can_generate() ) {
+		wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'improveseo' ) ), 403 );
+	}
+	$session_key = improveseo_content_v3_session_key( isset( $_POST['session_key'] ) ? $_POST['session_key'] : '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- validated by improveseo_content_v3_session_key().
+	$request_id  = improveseo_content_v3_post_text( 'request_id', 120 );
+	if ( '' === $session_key || ! preg_match( '/^[A-Za-z0-9_-]{8,120}$/', $request_id ) ) {
+		improveseo_content_v3_send_error( __( 'The wizard session could not be identified. Please reload the page and start again.', 'improveseo' ), 400, 'invalid_request' );
+	}
+	$error  = '';
+	$status = 0;
+	$code   = '';
+	$data   = improveseo_content_v3_request( 'POST', '/api/v1/content-v3/article/status', array( 'session_key' => $session_key, 'request_id' => $request_id ), $error, $status, 45, $code );
+	if ( ! is_array( $data ) ) {
+		improveseo_content_v3_send_error( $error, $status, $code );
+	}
+	$d     = isset( $data['data'] ) && is_array( $data['data'] ) ? $data['data'] : array();
+	$state = isset( $d['status'] ) && in_array( $d['status'], array( 'running', 'succeeded', 'failed', 'unknown' ), true ) ? $d['status'] : 'unknown';
+	$out   = array( 'state' => $state );
+	if ( 'succeeded' === $state ) {
+		$a       = isset( $d['response']['data'] ) && is_array( $d['response']['data'] ) ? $d['response']['data'] : array();
+		$article = improveseo_content_v3_article_payload( $a );
+		if ( null === $article ) {
+			wp_send_json_success( array( 'state' => 'failed', 'code' => 'empty', 'message' => __( 'The article came back empty. Please try again.', 'improveseo' ), 'refund' => '' ) );
+		}
+		$title          = isset( $a['title'] ) ? sanitize_text_field( (string) $a['title'] ) : '';
+		$out['article'] = improveseo_content_v3_wizard_answer( '' !== $title ? $title : improveseo_content_v3_post_text( 'title', 300 ), $article );
+	} elseif ( 'failed' === $state ) {
+		$out['code']    = improveseo_content_v3_error_code( 500, $d );
+		$out['message'] = isset( $d['message'] ) ? sanitize_text_field( (string) $d['message'] ) : '';
+		$out['refund']  = isset( $d['refund'] ) ? sanitize_key( (string) $d['refund'] ) : '';
+	}
+	wp_send_json_success( $out );
+}
+
+/**
+ * Fresh nonces for a wizard that has been open longer than they last (12 to 24 hours): the wizard
+ * asks for them once and repeats the request, so nothing the user typed is lost. Needs no nonce
+ * itself: it changes nothing, and another site cannot read its answer.
+ */
+add_action( 'wp_ajax_improveseo_v3_nonce', 'improveseo_ajax_v3_nonce' );
+function improveseo_ajax_v3_nonce() {
+	if ( ! improveseo_can_generate() ) {
+		wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'improveseo' ) ), 403 );
+	}
+	nocache_headers();
+	wp_send_json_success( array(
+		'nonce'     => wp_create_nonce( 'improveseo_ajax' ),
+		'gpt_nonce' => wp_create_nonce( 'improveseo_gpt_nonce' ),
+	) );
 }
 
 /**
@@ -1912,11 +2229,16 @@ function improveseo_bulk_v3_failure( $task, $reason, array $keep = array(), $fin
 		improveseo_bulk_task_requeue_v2( $task );
 		return;
 	}
+	// A wrong or missing API Key or Site Code: no attempt can work until it is fixed in Settings.
+	if ( 'not_connected' === $code ) {
+		improveseo_bulk_task_failed( $task, __( 'This site is not connected to ImproveSEO. Reconnect it in Settings, then regenerate.', 'improveseo' ), $keep, true );
+		return;
+	}
 	// H1: "retry later" only when the server could not be reached, a gateway answered with no v3
 	// error (a deploy or a cold start), the server restarted mid-article, or a limit was hit; a
 	// step that failed (step_failed, timeout, server_error, …) is a counted attempt, so a task that
 	// fails every time ends Failed instead of retrying forever.
-	$unreachable = 0 === $status || ( in_array( $status, array( 502, 503, 504 ), true ) && '' === $code );
+	$unreachable = 0 === $status || ( $status >= 500 && '' === $code );
 	$later       = $unreachable || in_array( $code, array( 'service_unavailable', 'rate_limited', 'already_generating' ), true );
 	if ( ! $final && $later && improveseo_bulk_outage_budget_left( $task ) ) {
 		if ( 'rate_limited' === $code ) {

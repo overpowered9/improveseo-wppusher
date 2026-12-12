@@ -564,8 +564,14 @@ $iseo_saved_pill = '<span class="iseo-save-status" role="status" data-autohide="
                                         <span class="iseo-toggle-desc">
                                             <?php esc_html_e( 'Generate posts with the Content v3 pipeline. Off by default.', 'improveseo' ); ?>
                                             <?php
-                                            if ( function_exists( 'improveseo_content_v3_site_enabled' ) && improveseo_content_v3_site_enabled() && function_exists( 'improveseo_content_v3_server_enabled' ) && ! improveseo_content_v3_server_enabled() ) {
-                                                echo ' <strong>' . esc_html__( 'The ImproveSEO server has not switched Content v3 on yet, so posts still use the current pipeline.', 'improveseo' ) . '</strong>';
+                                            if ( function_exists( 'improveseo_content_v3_site_enabled' ) && improveseo_content_v3_site_enabled() && function_exists( 'improveseo_content_v3_server_known' ) ) {
+                                                if ( ! improveseo_content_v3_server_known() ) {
+                                                    echo ' <strong>' . esc_html__( 'We could not reach the ImproveSEO server to check Content v3. It will be tried again when you generate a post.', 'improveseo' ) . '</strong>';
+                                                } elseif ( ! improveseo_content_v3_server_enabled() ) {
+                                                    echo ' <strong>' . esc_html__( 'The ImproveSEO server has not switched Content v3 on yet, so posts still use the standard writer.', 'improveseo' ) . '</strong>';
+                                                } elseif ( ! improveseo_content_v3_business_allowed() ) {
+                                                    echo ' <strong>' . esc_html__( 'Content v3 is not available for your regulated business yet, so posts still use the standard writer.', 'improveseo' ) . '</strong>';
+                                                }
                                             }
                                             ?>
                                         </span>
@@ -712,17 +718,50 @@ document.addEventListener('DOMContentLoaded', function() {
             var v3toc = document.getElementById('iseo_v3_toc');
             if (v3toc) { data.append('v3_toc', v3toc.value); }
             showToggleStatus('Saving…', 'busy');
-            fetch('<?php echo esc_url( admin_url("admin-ajax.php") ); ?>', { method: 'POST', body: data })
+            // Resolves true when saved, so a toggle can act on it.
+            return fetch('<?php echo esc_url( admin_url("admin-ajax.php") ); ?>', { method: 'POST', body: data })
                 .then(function(r) { return r.json(); })
                 .then(function(res) {
                     if (res && res.success) {
                         showToggleStatus('Saved', 'ok');
-                    } else {
-                        showToggleStatus('Save failed — try again', 'error');
+                        return true;
                     }
+                    showToggleStatus('Save failed — try again', 'error');
+                    return false;
                 })
                 .catch(function() {
                     showToggleStatus('Save failed — try again', 'error');
+                    return false;
+                });
+        }
+
+        // Content v3 also needs the ImproveSEO server: switching it on asks the server and says so
+        // when it cannot be used yet, instead of the next post quietly coming out of the old writer.
+        var ISEO_V3_STATES = <?php echo wp_json_encode( array(
+            'off'           => array( __( 'Content v3 is not available yet', 'improveseo' ), __( 'Your setting is saved, but the ImproveSEO server has not switched Content v3 on yet. Until it does, posts use the standard writer.', 'improveseo' ) ),
+            'regulated'     => array( __( 'Content v3 is not available for your business yet', 'improveseo' ), __( 'Your setting is saved. Your business is set to Regulated, and Content v3 does not cover your regulated niche yet. Until it does, posts use the standard writer.', 'improveseo' ) ),
+            'not_connected' => array( __( 'Connect your site first', 'improveseo' ), __( 'Your setting is saved, but this site is not connected to ImproveSEO yet. Enter your API Key and Site Code on this page, then save.', 'improveseo' ) ),
+            'unreachable'   => array( __( 'We could not check Content v3', 'improveseo' ), __( 'Your setting is saved, but the ImproveSEO server did not answer. It may be starting up, which takes up to a minute. You can switch Content v3 off and on to check again.', 'improveseo' ) ),
+        ) ); ?>;
+        function checkContentV3() {
+            var v3 = document.getElementById('iseo_content_v3');
+            var data = new FormData();
+            data.append('action', 'improveseo_v3_check');
+            data.append('nonce', '<?php echo esc_js( wp_create_nonce( "improveseo_feature_toggles_nonce" ) ); ?>');
+            showToggleStatus('Checking Content v3…', 'busy');
+            fetch('<?php echo esc_url( admin_url("admin-ajax.php") ); ?>', { method: 'POST', body: data })
+                .then(function(r) { return r.json(); })
+                .then(function(res) { return res && res.success && res.data ? res.data.state : 'unreachable'; })
+                .catch(function() { return 'unreachable'; })
+                .then(function(state) {
+                    showToggleStatus('Saved', 'ok');
+                    if (!v3.checked) { return; } // switched off again meanwhile
+                    var say = ISEO_V3_STATES[state];
+                    if (!say) {
+                        if (window.iseoToast) { window.iseoToast.success('<?php echo esc_js( __( 'Content v3 is on', 'improveseo' ) ); ?>', '<?php echo esc_js( __( 'New posts will use Content v3.', 'improveseo' ) ); ?>'); }
+                    } else if (window.iseoModal) {
+                        window.iseoModal.warning({ title: say[0], message: say[1], primary: { label: '<?php echo esc_js( __( 'OK', 'improveseo' ) ); ?>' } });
+                    }
                 });
         }
 
@@ -744,7 +783,13 @@ document.addEventListener('DOMContentLoaded', function() {
         var v3kwToggle = document.getElementById('iseo_v3_keyword_data');
         if (v3kwToggle) { v3kwToggle.addEventListener('change', saveFeatureToggles); }
         var v3Toggle = document.getElementById('iseo_content_v3');
-        if (v3Toggle) { v3Toggle.addEventListener('change', saveFeatureToggles); }
+        if (v3Toggle) {
+            v3Toggle.addEventListener('change', function() {
+                saveFeatureToggles().then(function(saved) {
+                    if (saved && v3Toggle.checked) { checkContentV3(); }
+                });
+            });
+        }
         var v3TocSelect = document.getElementById('iseo_v3_toc');
         if (v3TocSelect) { v3TocSelect.addEventListener('change', saveFeatureToggles); }
     })();

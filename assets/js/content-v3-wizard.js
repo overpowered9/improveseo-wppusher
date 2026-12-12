@@ -9,14 +9,16 @@
  *    Title. Only the title comes back; Regenerate sends the session's earlier titles server-side;
  *  - the town check line: one sentence when the keyword names a town other than the chosen one.
  *
- * When the server answers that v3 is off (fallback: 'v2'), the v2 title path runs instead, so a
- * rollback never leaves the wizard stuck.
+ * Every failure is shown by assets/js/content-v3-errors.js (window.iseoErrors). When the server says
+ * v3 is off, or cannot be reached, the popup offers the standard (v2) writer, so a rollback never
+ * leaves the wizard stuck; it is the user's choice, never made for them.
  */
 (function ($) {
   'use strict';
 
   var cfg = window.iseoContentV3 || {};
-  if (cfg.active !== '1') {
+  var errors = window.iseoErrors;
+  if (cfg.active !== '1' || !errors) {
     return;
   }
   var t = cfg.i18n || {};
@@ -145,9 +147,8 @@
     }
 
     var regenerate = generatedFor !== '' && generatedFor === kw.toLowerCase();
-    $.post(cfg.ajaxUrl, {
+    errors.post({
       action: 'improveseo_v3_generate_title',
-      nonce: cfg.nonce,
       session_key: sessionKey(),
       seed_keyword: kw,
       target_town: c.town,
@@ -159,40 +160,40 @@
       // FD2 / FD4: this post's ideal client and service (absent → Business details).
       ideal_client: idealClient() === null ? undefined : idealClient(),
       featured_service: serviceValue() === null ? undefined : serviceValue()
-    })
-      .done(function (res) {
-        hideLoading();
-        if (res && res.success && res.data && res.data.fallback === 'v2') {
-          window.iseoContentV3.active = '0';
-          if (typeof window.generateAITitle === 'function') {
+    }, { timeout: 270000 }).then(function (r) {
+      hideLoading();
+      if (!r.ok) {
+        errors.show(r.err, { title: t.failedTitle, v2: true, hint: t.typeOwnHint }).then(function (action) {
+          if (action === 'retry') {
+            window.iseoV3GenerateTitle();
+          } else if (action === 'v2' && typeof window.generateAITitle === 'function') {
+            errors.useStandardWriter();
             window.generateAITitle({ forceV2: true });
           }
-          return;
-        }
-        if (!res || !res.success || !res.data) {
-          var m = res && res.data && res.data.message ? res.data.message : t.genericError;
-          notify('error', m, t.failedTitle);
-          return;
-        }
-        showTownCheck(res.data.town_check);
-        if (res.data.failed || !res.data.title) {
-          // T6: three failed attempts leave the title box empty for the user to type.
-          $('#maintitlearea').val('').trigger('focus');
-          $('#aigeneratedtitle').val('');
-          notify('warning', res.data.message || t.genericError, t.failedTitle);
-          return;
-        }
-        $('#maintitlearea').val(res.data.title);
-        $('#aigeneratedtitle').val(res.data.title);
-        $('#reload-btn-text').text('Regenerate');
-        generatedFor = kw.toLowerCase();
-        window.iseoV3SessionUsed = true;
-      })
-      .fail(function (xhr) {
-        hideLoading();
-        var m = xhr && xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message ? xhr.responseJSON.data.message : t.genericError;
-        notify('error', m, t.failedTitle);
-      });
+        });
+        return;
+      }
+      var d = r.data;
+      showTownCheck(d.town_check);
+      if (d.failed || !d.title) {
+        // T6: three failed attempts leave the title box empty for the user to type.
+        $('#maintitlearea').val('');
+        $('#aigeneratedtitle').val('');
+        modal('warning', { title: t.failedTitle, message: d.message || t.genericError, primary: { label: t.tryAgain }, secondary: { label: t.typeOwn } }).then(function (result) {
+          if (result === 'primary') {
+            window.iseoV3GenerateTitle();
+          } else {
+            $('#maintitlearea').trigger('focus');
+          }
+        });
+        return;
+      }
+      $('#maintitlearea').val(d.title);
+      $('#aigeneratedtitle').val(d.title);
+      $('#reload-btn-text').text('Regenerate');
+      generatedFor = kw.toLowerCase();
+      window.iseoV3SessionUsed = true;
+    });
   };
 
   /* ----------------------------------------------------------------------------------
@@ -405,7 +406,11 @@
     $('#iseo_v3_plan').show();
   }
 
-  /** Approve title on the server: title check → research → Planner (or the number-only check). */
+  /**
+   * Approve title on the server: title check → research → Planner (or the number-only check).
+   * opts.quiet: no loading popup. opts.keep: plan again because the server no longer holds this
+   * post's plan (it keeps one for a week): what the user chose and typed on step 2 stays.
+   */
   function runApprove(opts) {
     opts = opts || {};
     return new Promise(function (resolve) {
@@ -434,60 +439,81 @@
         return;
       }
       var sig = [title.toLowerCase(), inputsSig()].join('|');
-      if (sig === lastApproveSig && window.iseoV3Plan) {
+      if (sig === lastApproveSig && window.iseoV3Plan && !opts.keep) {
         resolve(true);
         return;
       }
       if (!opts.quiet && typeof window.ImproveSEOLoading !== 'undefined') {
         window.ImproveSEOLoading.show({ title: t.planning, message: t.planningMsg });
       }
-      $.ajax({
-        url: cfg.ajaxUrl,
-        type: 'POST',
-        timeout: 450000,
-        data: postFields({
-          action: 'improveseo_v3_approve_title',
-          nonce: cfg.nonce,
-          session_key: sessionKey(),
-          title: title,
-          seed_keyword: kw,
-          target_town: c.town,
-          not_about_location: c.notAbout ? '1' : '0',
-          language: $('#language').val() || '',
-          niche: nicheLabel(),
-          niche_other: nicheOther()
-        })
-      })
-        .done(function (res) {
-          hideLoading();
-          if (res && res.success && res.data && res.data.fallback === 'v2') {
-            window.iseoContentV3.active = '0';
-            resolve(true);
-            return;
-          }
-          if (!res || !res.success || !res.data) {
-            notify('error', (res && res.data && res.data.message) || t.planFailed, t.planFailedHeading);
-            resolve(false);
-            return;
-          }
-          window.iseoV3Plan = res.data;
-          window.iseoV3SessionUsed = true;
-          lastApproveSig = sig;
-          approvedTitleText = title;
-          renderPlan(res.data);
-          if (res.data.title_notes && res.data.title_notes.length && !res.data.number_only) {
-            notify('info', res.data.title_notes.join(' '), t.titleNotesHeading);
-          }
-          resolve(true);
-        })
-        .fail(function (xhr) {
-          hideLoading();
-          var m = xhr && xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message ? xhr.responseJSON.data.message : t.planFailed;
-          notify('error', m, t.planFailedHeading);
-          resolve(false);
-        });
+      errors.post(postFields({
+        action: 'improveseo_v3_approve_title',
+        session_key: sessionKey(),
+        title: title,
+        seed_keyword: kw,
+        target_town: c.town,
+        not_about_location: c.notAbout ? '1' : '0',
+        language: $('#language').val() || '',
+        niche: nicheLabel(),
+        niche_other: nicheOther()
+      }), { timeout: 450000 }).then(function (r) {
+        hideLoading();
+        if (!r.ok) {
+          errors.show(r.err, { title: t.planFailedHeading, v2: true }).then(function (action) {
+            if (action === 'retry') {
+              resolve(runApprove(opts));
+            } else if (action === 'v2') {
+              errors.useStandardWriter();
+              resolve(true);
+            } else {
+              resolve(false);
+            }
+          });
+          return;
+        }
+        window.iseoV3Plan = r.data;
+        window.iseoV3SessionUsed = true;
+        lastApproveSig = sig;
+        approvedTitleText = title;
+        if (opts.keep) {
+          keepChoices(r.data.plan || {});
+        } else {
+          renderPlan(r.data);
+        }
+        if (r.data.title_notes && r.data.title_notes.length && !r.data.number_only && !opts.keep) {
+          notify('info', r.data.title_notes.join(' '), t.titleNotesHeading);
+        }
+        resolve(true);
+      });
     });
   }
+
+  /** A plan made again mid-wizard: only a size the title no longer fits changes. */
+  function keepChoices(plan) {
+    var minimum = plan.minimum_size || 'small';
+    var size = $('#iseo_v3_post_size').val() || '';
+    applyMinimumSize(minimum);
+    if (SIZE_ORDER.indexOf(size) < SIZE_ORDER.indexOf(minimum)) {
+      setSize(minimum);
+    }
+  }
+
+  // The user chose the standard writer in an error popup (content-v3-errors.js): its own size box
+  // (every size, with the price) takes the place of the v3 plan and questions on this form.
+  $(document).on('iseo:standard-writer', function () {
+    $('#iseo_v3_plan, #iseo_v3_reruns_line, #iseo_v3_owner_questions').hide();
+    $('#post_size option').prop('disabled', false);
+    var $size = $('[data-iseo-v3-hidden="post_size"]').show();
+    if (window.iseoToast) {
+      window.iseoToast.info(t.standardOn, $size.is(':visible') ? t.standardOnSize : '');
+    }
+  });
+
+  /** The server no longer holds this post's plan: plan it again, then the article can be written. */
+  window.iseoV3Replan = function () {
+    window.iseoV3RequestId = null;
+    return runApprove({ keep: true });
+  };
 
   /** Back to "not approved": the plan is hidden; a title edit also shows the RO4 line. */
   function unapprove(showLine) {
@@ -617,9 +643,12 @@
         if (!Object.keys(ticked).length) {
           return true;
         }
-        return $.post(cfg.ajaxUrl, { action: 'improveseo_v3_save_details', nonce: cfg.nonce, details: ticked })
-          .then(function (res) {
-            if (res && res.success) {
+        return errors.post({ action: 'improveseo_v3_save_details', details: ticked }, { timeout: 60000 })
+          .then(function (r) {
+            if (!r.ok) {
+              // The post uses these values either way, so the wizard goes on.
+              notify('warning', t.saveFailed, t.saveHeading);
+            } else {
               notify('success', t.saveDone, t.saveHeading);
               if (ticked.ideal_client !== undefined) { $('#iseo_v3_ideal_client').attr('data-saved', ticked.ideal_client); }
               if (ticked.business_description !== undefined) { $('#iseo_v3_business_description').attr('data-saved', ticked.business_description); }
@@ -632,7 +661,7 @@
               if (ticked.point_of_view !== undefined) { cfg.pov = ticked.point_of_view; }
             }
             return true;
-          }, function () { return true; });
+          });
       });
   }
 
@@ -682,9 +711,11 @@
 
   /** Next, step 1 → 2 (called by the wizard after its connection/credit check). */
   window.iseoV3BeforeAdvance = function () {
+    var wasOn = !!window.iseoContentV3 && window.iseoContentV3.active === '1';
     return runApprove().then(function (ok) {
       if (!ok || !window.iseoContentV3 || window.iseoContentV3.active !== '1') {
-        return ok;
+        // Moved to the standard writer just now: stay here, so its size and price are seen first.
+        return ok && !wasOn;
       }
       return confirmCredits().then(function (go) {
         if (!go) {
@@ -723,24 +754,25 @@
     if (typeof window.ImproveSEOLoading !== 'undefined') {
       window.ImproveSEOLoading.show({ title: t.metaWriting, message: t.metaWritingMsg });
     }
-    return new Promise(function (resolve) {
-      $.ajax({ url: cfg.ajaxUrl, type: 'POST', timeout: 150000, data: { action: 'improveseo_v3_meta', nonce: cfg.nonce, session_key: sessionKey(), content: html } })
-        .done(function (res) {
-          hideLoading();
-          if (res && res.success && res.data && res.data.fallback !== 'v2') {
-            $('#meta_title').val(res.data.meta_title || '').trigger('input');
-            $('#meta_descreption').val(res.data.meta_description || '').trigger('input');
-          } else if (!res || !res.success) {
-            notify('warning', (res && res.data && res.data.message) || t.metaFailed, t.metaFailedHeading);
-          }
-          resolve(true);
-        })
-        .fail(function (xhr) {
-          hideLoading();
-          var m = xhr && xhr.responseJSON && xhr.responseJSON.data && xhr.responseJSON.data.message ? xhr.responseJSON.data.message : t.metaFailed;
-          notify('warning', m, t.metaFailedHeading);
-          resolve(true);
-        });
+    return errors.post({ action: 'improveseo_v3_meta', session_key: sessionKey(), content: html }, { timeout: 150000 }).then(function (r) {
+      hideLoading();
+      if (r.ok && (r.data.meta_title || r.data.meta_description)) {
+        $('#meta_title').val(r.data.meta_title || '').trigger('input');
+        $('#meta_descreption').val(r.data.meta_description || '').trigger('input');
+        return true;
+      }
+      // The article is safe: the next step has both boxes, so typing them is always a way on. A
+      // limit ("already written several times") does not pass by trying again.
+      var err = r.ok ? { code: 'failed', message: t.metaFailed } : r.err;
+      return errors.show(err, {
+        title: t.metaFailedHeading,
+        hint: t.metaTypeHint,
+        closeLabel: t.metaTypeMyself,
+        noRetry: err.code === 'rate_limited',
+        noReplan: true
+      }).then(function (action) {
+        return action === 'retry' ? window.iseoV3BeforeApproveContent() : true;
+      });
     });
   };
 
@@ -752,6 +784,10 @@
   window.iseoV3LastArticle = null;
   window.iseoV3AfterArticle = function (data) {
     if (!data || !data.v3) {
+      // The standard writer wrote this one: nothing of an earlier v3 article applies to it.
+      window.iseoV3LastArticle = null;
+      $('#ai_v3_proof_level_hidden, #ai_v3_generation_id_hidden').val('');
+      $('#iseo_v3_step4_notes').empty().hide();
       return;
     }
     window.iseoV3LastArticle = data.v3;
