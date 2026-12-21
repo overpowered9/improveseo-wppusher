@@ -804,6 +804,8 @@ global $ai_modal_type;
                         <input type="hidden" name="iseo_keyword_data" id="iseo_keyword_data_json" value="">
                         <input type="hidden" name="iseo_keyword_source" id="iseo_keyword_source" value="<?php echo esc_attr( $iseo_kw_source ); ?>">
                         <input type="hidden" name="iseo_keyword_list" id="iseo_keyword_list" value="<?php echo esc_attr( $iseo_kw_list_id ); ?>">
+                        <?php // Keyword plan: the page this post is written for (&kw_plan_item=), sent with the article request. ?>
+                        <input type="hidden" name="iseo_plan_item" id="iseo_plan_item" value="<?php echo esc_attr( function_exists( 'improveseo_keyword_plan_item_from_request' ) && 'keyword_finder' === $iseo_kw_source ? improveseo_keyword_plan_item_from_request() : 0 ); ?>">
                     </div>
                     <?php
                     // Content v3, W5/W6: a local business chooses the post's Target town (a saved town, a

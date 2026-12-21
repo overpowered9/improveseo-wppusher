@@ -599,15 +599,48 @@ function improveseo_content_v3_delete_wizard_files( $key ) {
 
 /**
  * @param mixed $value Raw option value.
- * @return string 'local', 'nationwide' or '' (not chosen yet).
+ * @return string 'local', 'statewide', 'nationwide' or '' (not chosen yet).
  */
 function improveseo_sanitize_business_reach( $value ) {
 	$value = is_string( $value ) ? sanitize_key( $value ) : '';
-	return in_array( $value, array( 'local', 'nationwide' ), true ) ? $value : '';
+	return in_array( $value, array( 'local', 'statewide', 'nationwide' ), true ) ? $value : '';
+}
+
+/** Most towns a service area holds (the server refuses more). */
+define( 'IMPROVESEO_MAX_BUSINESS_TOWNS', 25 );
+
+/**
+ * One state per line ("FL" or "Florida"); each sanitized, duplicates removed, at most 10, at most
+ * 40 characters. Used when the business serves whole states.
+ *
+ * @param mixed $value Raw textarea value.
+ * @return string
+ */
+function improveseo_sanitize_business_states( $value ) {
+	$lines = preg_split( '/\r\n|\r|\n|,/', is_string( $value ) ? $value : '' );
+	$out   = array();
+	$seen  = array();
+	foreach ( (array) $lines as $line ) {
+		$state = trim( sanitize_text_field( $line ) );
+		if ( '' === $state ) {
+			continue;
+		}
+		$state = function_exists( 'mb_substr' ) ? mb_substr( $state, 0, 40 ) : substr( $state, 0, 40 );
+		$key   = function_exists( 'mb_strtolower' ) ? mb_strtolower( $state ) : strtolower( $state );
+		if ( isset( $seen[ $key ] ) ) {
+			continue;
+		}
+		$seen[ $key ] = true;
+		$out[]        = $state;
+		if ( count( $out ) >= 10 ) {
+			break;
+		}
+	}
+	return implode( "\n", $out );
 }
 
 /**
- * One town per line; each sanitized, duplicates removed, at most 20, at most 120 characters.
+ * One town per line; each sanitized, duplicates removed, at most 25, at most 120 characters.
  *
  * @param mixed $value Raw textarea value.
  * @return string
@@ -628,7 +661,7 @@ function improveseo_sanitize_business_towns( $value ) {
 		}
 		$seen[ $key ] = true;
 		$out[]        = $town;
-		if ( count( $out ) >= 20 ) {
+		if ( count( $out ) >= IMPROVESEO_MAX_BUSINESS_TOWNS ) {
 			break;
 		}
 	}
@@ -636,18 +669,69 @@ function improveseo_sanitize_business_towns( $value ) {
 }
 
 /**
- * Local or nationwide. Unset: derived from the business type chosen at onboarding (online stores,
- * blogs and software are nationwide; everything else local, which most of these businesses are).
+ * The service area kind as saved in Business details: local (towns), statewide or nationwide.
+ * Unset: derived from the business type chosen at onboarding (online stores, blogs and software are
+ * nationwide; everything else local, which most of these businesses are).
  *
- * @return string 'local' or 'nationwide'.
+ * @return string 'local', 'statewide' or 'nationwide'.
  */
-function improveseo_business_reach() {
+function improveseo_business_reach_setting() {
 	$reach = improveseo_sanitize_business_reach( get_option( 'improveseo_business_reach', '' ) );
 	if ( '' !== $reach ) {
 		return $reach;
 	}
 	$type = (string) get_option( 'improveseo_business_type', '' );
 	return in_array( $type, array( 'ecommerce', 'blog', 'saas' ), true ) ? 'nationwide' : 'local';
+}
+
+/**
+ * Local or nationwide, as Content v3 knows it. A statewide business is local there: its posts are
+ * about places in its states, and the wizard still asks for the Target town.
+ *
+ * @return string 'local' or 'nationwide'.
+ */
+function improveseo_business_reach() {
+	return 'nationwide' === improveseo_business_reach_setting() ? 'nationwide' : 'local';
+}
+
+/**
+ * The states a statewide business serves, as saved. Empty: the business city's state, if it names one.
+ *
+ * @return string[]
+ */
+function improveseo_business_states() {
+	$states = array_values( array_filter( array_map( 'trim', explode( "\n", (string) get_option( 'improveseo_business_states', '' ) ) ) ) );
+	if ( empty( $states ) ) {
+		$hint = improveseo_business_state_hint();
+		if ( '' !== $hint ) {
+			$states = array( $hint );
+		}
+	}
+	return $states;
+}
+
+/**
+ * The service area every Keyword Finder search uses (decided 20 Dec 2026):
+ *
+ *   towns       the business towns, business city first (one town = that town)
+ *   statewide   the saved states; the towns list only says where page one is checked from
+ *   nationwide  national figures; the business city still says where page one is checked from
+ *
+ * A local business with no towns saved yet, or a statewide one with no state, searches nationwide.
+ *
+ * @return array{kind:string,towns:string[],states:string[]}
+ */
+function improveseo_business_service_area() {
+	$reach  = improveseo_business_reach_setting();
+	$towns  = array_slice( improveseo_business_towns(), 0, IMPROVESEO_MAX_BUSINESS_TOWNS );
+	$states = 'statewide' === $reach ? improveseo_business_states() : array();
+	if ( 'statewide' === $reach && ! empty( $states ) ) {
+		return array( 'kind' => 'statewide', 'towns' => array_slice( $towns, 0, 1 ), 'states' => $states );
+	}
+	if ( 'local' === $reach && ! empty( $towns ) ) {
+		return array( 'kind' => 'towns', 'towns' => $towns, 'states' => array() );
+	}
+	return array( 'kind' => 'nationwide', 'towns' => array_slice( $towns, 0, 1 ), 'states' => array() );
 }
 
 /**
@@ -1726,6 +1810,8 @@ function improveseo_content_v3_generate_article( array $arr, $title ) {
 		'anything_else'    => $anything,
 		// RO7: the single wizard writes meta on "Approve Content" (improveseo_v3_meta).
 		'meta_on_approve'  => true,
+		// Keyword plan: the page this article is for, so the server links the two (null: none).
+		'plan_item_id'     => isset( $arr['iseo_plan_item'] ) && absint( $arr['iseo_plan_item'] ) > 0 ? absint( $arr['iseo_plan_item'] ) : null,
 	);
 	$body = array_filter( $body, function ( $v ) {
 		return null !== $v && '' !== $v && array() !== $v;

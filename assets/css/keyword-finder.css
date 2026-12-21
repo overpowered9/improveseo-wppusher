@@ -10,6 +10,11 @@
 .iseo-kf-field { display: flex; flex-direction: column; gap: 5px; min-width: 180px; }
 .iseo-kf-field--seed { flex: 1 1 260px; }
 .iseo-kf-field label { font-size: 13px; font-weight: 600; color: #374151; }
+.iseo-kf-field .iseo-kf-label { font-size: 13px; font-weight: 600; color: #374151; }
+.iseo-kf-field--where { flex: 1 1 260px; }
+.iseo-kf-area { margin: 0; min-height: 22px; font-size: 13.5px; color: #1f2937; }
+.iseo-kf-area a { margin-left: 6px; font-size: 12.5px; }
+.iseo-kf-field label.iseo-kf-nationwide { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; font-size: 13px; color: #4b5563; cursor: pointer; }
 .iseo-kf-field input[type="text"], .iseo-kf-field select { height: 40px; padding: 0 12px; border: 1px solid #cfd5dd; border-radius: 6px; font-size: 14px; background: #fff; max-width: 100%; }
 .iseo-kf-go { height: 40px; padding: 0 18px; background: #1f5fae; border: 1px solid #184a88; border-radius: 6px; color: #fff; font-size: 14px; font-weight: 500; cursor: pointer; }
 .iseo-kf-go:disabled { opacity: .6; cursor: progress; }

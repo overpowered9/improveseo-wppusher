@@ -1,0 +1,411 @@
+<?php
+/**
+ * Keyword plan: the pages worth writing for one service, grouped and checked against page one of
+ * Google (server: /api/v1/keyword-finder/site/plans).
+ *
+ * Flow: "Make a plan" → admin-ajax `improveseo_keyword_plan_start` → the server answers at once with
+ * a plan id and builds it in the background (service pages first, then articles) → the page polls
+ * `improveseo_keyword_plan_get` until it is ready.
+ *
+ * "Write this page" opens the single wizard with &kw_plan_item=<id>; the wizard sends it with the
+ * article request, so the server links the article to the page. When that post is published, the
+ * plugin reports its address once and the server starts watching its ranking where the business is.
+ *
+ * Like the Finder, the user sees no figures: page type, searches, a demand label, an outline, local
+ * details and the firms in Google's map. improveseo_keyword_plan_view_payload() passes on only those.
+ *
+ * @package ImproveSEO
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * A request to the plan routes. Unlike improveseo_keyword_data_request() it can GET, and it takes
+ * any 2xx (starting a plan answers 202).
+ *
+ * @param string     $method           GET or POST.
+ * @param string     $path             Path under the server.
+ * @param array|null $body             JSON body for POST.
+ * @param string     $error            Out: a message for the user.
+ * @param bool       $is_not_connected Out: the server rejected the site's key or code.
+ * @param int        $timeout          Seconds.
+ * @param string     $code             Out: the server's error code.
+ * @return array|null The server's `data`, or null on failure.
+ */
+function improveseo_keyword_plan_request( $method, $path, $body, &$error = null, &$is_not_connected = null, $timeout = 30, &$code = null ) {
+	$error            = '';
+	$is_not_connected = false;
+	$code             = '';
+
+	$api_key   = get_option( 'improveseo_api_key' );
+	$site_code = get_option( 'improveseo_site_code' );
+	if ( empty( $api_key ) || empty( $site_code ) || ! function_exists( 'improveseo_keyword_data_server_url' ) ) {
+		$error = __( 'Your ImproveSEO API Key or Site Code is not saved on this site.', 'improveseo' );
+		return null;
+	}
+
+	$headers = array(
+		'Accept'      => 'application/json',
+		'X-API-Key'   => $api_key,
+		'X-Site-Code' => $site_code,
+	);
+	if ( function_exists( 'improveseo_connection_domain_header' ) ) {
+		$headers['X-Site-Domain'] = improveseo_connection_domain_header();
+	}
+	$args = array( 'headers' => $headers, 'timeout' => (int) $timeout );
+	$url  = improveseo_keyword_data_server_url() . $path;
+	if ( 'POST' === $method ) {
+		$args['headers']['Content-Type'] = 'application/json';
+		$args['body']                    = wp_json_encode( is_array( $body ) ? $body : array() );
+		$response                        = wp_remote_post( $url, $args );
+	} else {
+		$response = wp_remote_get( $url, $args );
+	}
+
+	if ( is_wp_error( $response ) ) {
+		error_log( 'improveseo_keyword_plan_request: HTTP error for ' . $path . ' — ' . $response->get_error_message() );
+		$error = __( 'Could not reach the ImproveSEO server. Check this site\'s internet connection and try again.', 'improveseo' );
+		return null;
+	}
+
+	$status = (int) wp_remote_retrieve_response_code( $response );
+	$data   = json_decode( wp_remote_retrieve_body( $response ), true );
+	if ( $status < 200 || $status > 299 || ! is_array( $data ) || empty( $data['success'] ) ) {
+		$code = is_array( $data ) && isset( $data['code'] ) ? (string) $data['code'] : '';
+		$msg  = is_array( $data ) && isset( $data['error'] ) && is_string( $data['error'] ) ? $data['error'] : '';
+		error_log( 'improveseo_keyword_plan_request: failure path=' . $path . ' | status=' . $status . ' | code=' . $code . ' | error=' . ( $msg ? $msg : 'unknown' ) );
+		if ( 401 === $status || 403 === $status ) {
+			$is_not_connected = true;
+		}
+		if ( 404 === $status ) {
+			$error = $msg ? $msg : __( 'That plan was not found.', 'improveseo' );
+		} elseif ( 402 === $status || 'INSUFFICIENT_CREDITS' === $code ) {
+			$code  = 'INSUFFICIENT_CREDITS';
+			$error = $msg ? $msg : __( 'You do not have enough credits for a keyword plan.', 'improveseo' );
+		} else {
+			$error = function_exists( 'improveseo_keyword_data_error_message' ) ? improveseo_keyword_data_error_message( $status, $code, $msg ) : ( $msg ? $msg : __( 'The request failed. Please try again.', 'improveseo' ) );
+		}
+		return null;
+	}
+	return isset( $data['data'] ) && is_array( $data['data'] ) ? $data['data'] : array();
+}
+
+/**
+ * The plan as the user sees it: only these fields, each cleaned.
+ *
+ * @param array $data The server's plan view.
+ * @return array
+ */
+function improveseo_keyword_plan_view_payload( array $data ) {
+	$strings = function ( $list, $max ) {
+		return array_values( array_filter( array_map( 'sanitize_text_field', array_map( 'strval', array_slice( (array) $list, 0, $max ) ) ) ) );
+	};
+	$types    = array( 'service', 'local_article', 'wider_article' );
+	$statuses = array( 'suggested', 'dismissed', 'written', 'published' );
+	$items    = array();
+	foreach ( (array) ( isset( $data['items'] ) ? $data['items'] : array() ) as $item ) {
+		if ( ! is_array( $item ) || empty( $item['id'] ) || empty( $item['main_keyword'] ) ) {
+			continue;
+		}
+		$firms = array();
+		foreach ( array_slice( (array) ( isset( $item['map_firms'] ) ? $item['map_firms'] : array() ), 0, 5 ) as $firm ) {
+			if ( is_array( $firm ) && ! empty( $firm['name'] ) ) {
+				$firms[] = array(
+					'name'    => sanitize_text_field( (string) $firm['name'] ),
+					'rating'  => isset( $firm['rating'] ) && is_numeric( $firm['rating'] ) ? round( (float) $firm['rating'], 1 ) : null,
+					'reviews' => isset( $firm['reviews'] ) && is_numeric( $firm['reviews'] ) ? (int) $firm['reviews'] : null,
+				);
+			}
+		}
+		$items[] = array(
+			'id'            => absint( $item['id'] ),
+			'page_type'     => isset( $item['page_type'] ) && in_array( $item['page_type'], $types, true ) ? $item['page_type'] : 'wider_article',
+			'page_label'    => sanitize_text_field( (string) ( isset( $item['page_label'] ) ? $item['page_label'] : '' ) ),
+			'main_keyword'  => sanitize_text_field( (string) $item['main_keyword'] ),
+			'supporting'    => $strings( isset( $item['supporting'] ) ? $item['supporting'] : array(), 12 ),
+			'demand_label'  => sanitize_text_field( (string) ( isset( $item['demand_label'] ) ? $item['demand_label'] : '' ) ),
+			'outline'       => $strings( isset( $item['outline'] ) ? $item['outline'] : array(), 8 ),
+			'local_details' => $strings( isset( $item['local_details'] ) ? $item['local_details'] : array(), 8 ),
+			'map_firms'     => $firms,
+			'status'        => isset( $item['status'] ) && in_array( $item['status'], $statuses, true ) ? $item['status'] : 'suggested',
+			'written'       => ! empty( $item['written'] ),
+			'published_url' => isset( $item['published_url'] ) && is_string( $item['published_url'] ) ? esc_url_raw( $item['published_url'] ) : '',
+			'can_write'     => ! empty( $item['can_write'] ),
+		);
+	}
+	$status = isset( $data['status'] ) && in_array( $data['status'], array( 'running', 'ready', 'failed' ), true ) ? $data['status'] : 'failed';
+	return array(
+		'id'          => absint( isset( $data['id'] ) ? $data['id'] : 0 ),
+		'created_at'  => sanitize_text_field( (string) ( isset( $data['created_at'] ) ? $data['created_at'] : '' ) ),
+		'status'      => $status,
+		'stage_label' => isset( $data['stage_label'] ) && is_string( $data['stage_label'] ) ? sanitize_text_field( $data['stage_label'] ) : '',
+		'seed'        => sanitize_text_field( (string) ( isset( $data['seed'] ) ? $data['seed'] : '' ) ),
+		'area_label'  => sanitize_text_field( (string) ( isset( $data['area_label'] ) ? $data['area_label'] : '' ) ),
+		'error'       => isset( $data['error'] ) && is_string( $data['error'] ) ? sanitize_text_field( $data['error'] ) : '',
+		'items'       => $items,
+	);
+}
+
+/**
+ * Shared checks for every plan AJAX action.
+ */
+function improveseo_keyword_plan_ajax_guard() {
+	check_ajax_referer( 'improveseo_ajax', 'nonce' );
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_send_json_error( array( 'message' => __( 'Insufficient permissions.', 'improveseo' ) ), 403 );
+	}
+	if ( ! function_exists( 'improveseo_keyword_finder_enabled' ) || ! improveseo_keyword_finder_enabled() ) {
+		wp_send_json_error( array( 'message' => __( 'The Keyword Finder is not enabled on this site.', 'improveseo' ) ), 400 );
+	}
+}
+
+/**
+ * Send a failed request back in the shape keyword-plan.js reads.
+ *
+ * @param string $error            Message.
+ * @param bool   $is_not_connected Key or code rejected.
+ * @param string $code             Server code.
+ */
+function improveseo_keyword_plan_send_error( $error, $is_not_connected, $code ) {
+	wp_send_json_error(
+		array(
+			'message'       => $error,
+			'not_connected' => (bool) $is_not_connected,
+			'limit_reached' => defined( 'IMPROVESEO_KEYWORD_FINDER_LIMIT_CODE' ) && IMPROVESEO_KEYWORD_FINDER_LIMIT_CODE === $code,
+			'no_credits'    => 'INSUFFICIENT_CREDITS' === $code,
+		)
+	);
+}
+
+add_action( 'wp_ajax_improveseo_keyword_plan_start', 'improveseo_ajax_keyword_plan_start' );
+/**
+ * AJAX: start a plan. POST: nonce, seed, nationwide ('1').
+ */
+function improveseo_ajax_keyword_plan_start() {
+	improveseo_keyword_plan_ajax_guard();
+	$seed = isset( $_POST['seed'] ) ? sanitize_text_field( wp_unslash( $_POST['seed'] ) ) : '';
+	$seed = trim( function_exists( 'mb_substr' ) ? mb_substr( $seed, 0, 200 ) : substr( $seed, 0, 200 ) );
+	if ( '' === $seed ) {
+		wp_send_json_error( array( 'message' => __( 'Please enter your main service to plan for.', 'improveseo' ) ), 400 );
+	}
+	$nationwide = isset( $_POST['nationwide'] ) && '1' === $_POST['nationwide']; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- compared to a literal.
+	$area       = improveseo_keyword_finder_area( $nationwide );
+
+	// The same body as a Finder search: the server runs the search, then builds the plan from it.
+	$body = array( 'seed' => $seed, 'service_area' => $area );
+	if ( 'towns' === $area['kind'] ) {
+		$body['town'] = $area['towns'][0];
+	}
+	$hint = function_exists( 'improveseo_business_state_hint' ) ? improveseo_business_state_hint() : '';
+	if ( '' !== $hint && ! empty( $area['towns'] ) ) {
+		$body['state_hint'] = $hint;
+	}
+	$business = improveseo_keyword_finder_business();
+	if ( ! empty( $business ) ) {
+		$body['business'] = $business;
+	}
+
+	$error = '';
+	$nc    = false;
+	$code  = '';
+	$data  = improveseo_keyword_plan_request( 'POST', '/api/v1/keyword-finder/site/plans', $body, $error, $nc, 30, $code );
+	if ( null === $data || empty( $data['plan_id'] ) ) {
+		improveseo_keyword_plan_send_error( $error ? $error : __( 'The plan could not be started. Please try again.', 'improveseo' ), $nc, $code );
+	}
+	wp_send_json_success( array( 'plan_id' => absint( $data['plan_id'] ) ) );
+}
+
+add_action( 'wp_ajax_improveseo_keyword_plan_get', 'improveseo_ajax_keyword_plan_get' );
+/**
+ * AJAX: one plan (polled while it is being built). POST: nonce, id.
+ */
+function improveseo_ajax_keyword_plan_get() {
+	improveseo_keyword_plan_ajax_guard();
+	$id = isset( $_POST['id'] ) ? absint( wp_unslash( $_POST['id'] ) ) : 0;
+	if ( ! $id ) {
+		wp_send_json_error( array( 'message' => __( 'That plan was not found.', 'improveseo' ) ), 400 );
+	}
+	$error = '';
+	$nc    = false;
+	$code  = '';
+	$data  = improveseo_keyword_plan_request( 'GET', '/api/v1/keyword-finder/site/plans/' . $id, null, $error, $nc, 20, $code );
+	if ( null === $data ) {
+		improveseo_keyword_plan_send_error( $error, $nc, $code );
+	}
+	wp_send_json_success( improveseo_keyword_plan_view_payload( $data ) );
+}
+
+add_action( 'wp_ajax_improveseo_keyword_plan_list', 'improveseo_ajax_keyword_plan_list' );
+/**
+ * AJAX: this site's saved plans, newest first.
+ */
+function improveseo_ajax_keyword_plan_list() {
+	improveseo_keyword_plan_ajax_guard();
+	$error = '';
+	$nc    = false;
+	$code  = '';
+	$data  = improveseo_keyword_plan_request( 'GET', '/api/v1/keyword-finder/site/plans', null, $error, $nc, 20, $code );
+	if ( null === $data ) {
+		improveseo_keyword_plan_send_error( $error, $nc, $code );
+	}
+	$plans = array();
+	foreach ( array_slice( $data, 0, 20 ) as $p ) {
+		if ( ! is_array( $p ) || empty( $p['id'] ) ) {
+			continue;
+		}
+		$plans[] = array(
+			'id'         => absint( $p['id'] ),
+			'created_at' => sanitize_text_field( (string) ( isset( $p['created_at'] ) ? $p['created_at'] : '' ) ),
+			'status'     => isset( $p['status'] ) && in_array( $p['status'], array( 'running', 'ready', 'failed' ), true ) ? $p['status'] : 'failed',
+			'seed'       => sanitize_text_field( (string) ( isset( $p['seed'] ) ? $p['seed'] : '' ) ),
+			'area_label' => sanitize_text_field( (string) ( isset( $p['area_label'] ) ? $p['area_label'] : '' ) ),
+			'pages'      => isset( $p['pages'] ) ? absint( $p['pages'] ) : 0,
+			'written'    => isset( $p['written'] ) ? absint( $p['written'] ) : 0,
+			'published'  => isset( $p['published'] ) ? absint( $p['published'] ) : 0,
+		);
+	}
+	wp_send_json_success( array( 'plans' => $plans ) );
+}
+
+add_action( 'wp_ajax_improveseo_keyword_plan_item_status', 'improveseo_ajax_keyword_plan_item_status' );
+/**
+ * AJAX: dismiss a page, or bring it back. POST: nonce, item, status (dismissed|suggested).
+ */
+function improveseo_ajax_keyword_plan_item_status() {
+	improveseo_keyword_plan_ajax_guard();
+	$item   = isset( $_POST['item'] ) ? absint( wp_unslash( $_POST['item'] ) ) : 0;
+	$status = isset( $_POST['status'] ) ? sanitize_key( wp_unslash( $_POST['status'] ) ) : '';
+	if ( ! $item || ! in_array( $status, array( 'dismissed', 'suggested' ), true ) ) {
+		wp_send_json_error( array( 'message' => __( 'That page could not be changed.', 'improveseo' ) ), 400 );
+	}
+	$error = '';
+	$nc    = false;
+	$code  = '';
+	$data  = improveseo_keyword_plan_request( 'POST', '/api/v1/keyword-finder/site/plans/items/' . $item . '/status', array( 'status' => $status ), $error, $nc, 20, $code );
+	if ( null === $data ) {
+		improveseo_keyword_plan_send_error( $error, $nc, $code );
+	}
+	wp_send_json_success( array( 'status' => $status ) );
+}
+
+/**
+ * The plan page id the wizard was opened for (&kw_plan_item=<id>), or 0.
+ *
+ * @return int
+ */
+function improveseo_keyword_plan_item_from_request() {
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- pre-fills a hidden field; changes nothing.
+	return isset( $_GET['kw_plan_item'] ) ? absint( wp_unslash( $_GET['kw_plan_item'] ) ) : 0;
+}
+
+add_action( 'transition_post_status', 'improveseo_keyword_plan_on_publish', 10, 3 );
+/**
+ * A Content v3 post went live: report its address once, in the background, so the server can mark
+ * the plan page published and watch its ranking. A post that came from no plan is ignored there.
+ *
+ * @param string  $new_status New status.
+ * @param string  $old_status Old status.
+ * @param WP_Post $post       The post.
+ */
+function improveseo_keyword_plan_on_publish( $new_status, $old_status, $post ) {
+	if ( 'publish' !== $new_status || 'publish' === $old_status || ! $post instanceof WP_Post ) {
+		return;
+	}
+	if ( ! get_post_meta( $post->ID, '_iseo_v3_generation_id', true ) || get_post_meta( $post->ID, '_iseo_plan_reported', true ) ) {
+		return;
+	}
+	if ( ! wp_next_scheduled( 'improveseo_keyword_plan_report_published', array( (int) $post->ID ) ) ) {
+		wp_schedule_single_event( time(), 'improveseo_keyword_plan_report_published', array( (int) $post->ID ) );
+	}
+}
+
+add_action( 'improveseo_keyword_plan_report_published', 'improveseo_keyword_plan_report_published' );
+/**
+ * Report one published post (WP-Cron, so publishing is never slowed by the server).
+ *
+ * @param int $post_id Post id.
+ */
+function improveseo_keyword_plan_report_published( $post_id ) {
+	$post_id       = (int) $post_id;
+	$generation_id = absint( get_post_meta( $post_id, '_iseo_v3_generation_id', true ) );
+	if ( ! $generation_id || 'publish' !== get_post_status( $post_id ) || get_post_meta( $post_id, '_iseo_plan_reported', true ) ) {
+		return;
+	}
+	$url = get_permalink( $post_id );
+	if ( ! $url ) {
+		return;
+	}
+	$error = '';
+	$nc    = false;
+	$code  = '';
+	$data  = improveseo_keyword_plan_request( 'POST', '/api/v1/keyword-finder/site/plans/published', array( 'generation_id' => $generation_id, 'url' => $url ), $error, $nc, 20, $code );
+	// Reported (or the server has no such page): never again.
+	if ( null !== $data ) {
+		update_post_meta( $post_id, '_iseo_plan_reported', 1 );
+		return;
+	}
+	// The server could not be reached or refused: try again in an hour, five times at most.
+	$tries = absint( get_post_meta( $post_id, '_iseo_plan_report_tries', true ) ) + 1;
+	update_post_meta( $post_id, '_iseo_plan_report_tries', $tries );
+	if ( $tries < 5 ) {
+		wp_schedule_single_event( time() + HOUR_IN_SECONDS, 'improveseo_keyword_plan_report_published', array( $post_id ) );
+	}
+}
+
+add_action( 'admin_enqueue_scripts', 'improveseo_keyword_plan_assets', 21 );
+/**
+ * Keyword Generator page only, next to the Finder.
+ */
+function improveseo_keyword_plan_assets() {
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- reading the current admin screen, not acting on input.
+	if ( ! isset( $_GET['page'] ) || 'improveseo_keyword_generator' !== sanitize_key( wp_unslash( $_GET['page'] ) ) || ! function_exists( 'improveseo_keyword_finder_enabled' ) || ! improveseo_keyword_finder_enabled() ) {
+		return;
+	}
+	wp_enqueue_style( 'improveseo-keyword-plan', IMPROVESEO_DIR . '/assets/css/keyword-plan.css', array(), improveseo_asset_ver( 'assets/css/keyword-plan.css' ) );
+	wp_enqueue_script( 'improveseo-keyword-plan', IMPROVESEO_DIR . '/assets/js/keyword-plan.js', array( 'jquery' ), improveseo_asset_ver( 'assets/js/keyword-plan.js' ), true );
+	wp_localize_script(
+		'improveseo-keyword-plan',
+		'improveseoKeywordPlan',
+		array(
+			'ajaxUrl'      => admin_url( 'admin-ajax.php' ),
+			'nonce'        => wp_create_nonce( 'improveseo_ajax' ),
+			'writePostUrl' => esc_url_raw( admin_url( 'admin.php?page=improveseo_posting&action=create_post_single' ) ),
+			'pollMs'       => 4000,
+			'i18n'         => array(
+				'seedRequired' => __( 'Please enter your main service to plan for.', 'improveseo' ),
+				'starting'     => __( 'Starting your plan…', 'improveseo' ),
+				'failed'       => __( 'The plan could not be loaded. Please try again.', 'improveseo' ),
+				'noCredits'    => __( 'Not enough credits', 'improveseo' ),
+				'limitTitle'   => __( 'Daily limit reached', 'improveseo' ),
+				/* translators: 1: the service, 2: the area */
+				'planFor'      => __( 'Plan for %1$s in %2$s', 'improveseo' ),
+				/* translators: %s: the service */
+				'planForNation' => __( 'Plan for %s', 'improveseo' ),
+				'stillWorking' => __( 'More pages are on the way. You can start writing the ones below.', 'improveseo' ),
+				'keywords'     => __( 'Also covers', 'improveseo' ),
+				'outline'      => __( 'Questions to answer', 'improveseo' ),
+				'local'        => __( 'Local details to mention', 'improveseo' ),
+				'mapFirms'     => __( 'Google Maps shows these firms for this search. Keep your Google Business Profile complete so you appear here too:', 'improveseo' ),
+				/* translators: 1: rating, 2: reviews */
+				'rating'       => __( '%1$s stars, %2$s reviews', 'improveseo' ),
+				'writePage'    => __( 'Write this page', 'improveseo' ),
+				'writeAgain'   => __( 'Write again', 'improveseo' ),
+				'dismiss'      => __( 'Not for me', 'improveseo' ),
+				'restore'      => __( 'Bring back', 'improveseo' ),
+				'written'      => __( 'Written', 'improveseo' ),
+				'published'    => __( 'Published', 'improveseo' ),
+				'dismissed'    => __( 'Dismissed', 'improveseo' ),
+				'view'         => __( 'View', 'improveseo' ),
+				'savedPlans'   => __( 'Your saved plans', 'improveseo' ),
+				'noPlans'      => __( 'No plans yet.', 'improveseo' ),
+				'open'         => __( 'Open', 'improveseo' ),
+				'building'     => __( 'Being built', 'improveseo' ),
+				'failedShort'  => __( 'Not finished', 'improveseo' ),
+				/* translators: 1: pages, 2: written, 3: published */
+				'planCounts'   => __( '%1$d pages · %2$d written · %3$d published', 'improveseo' ),
+			),
+		)
+	);
+}

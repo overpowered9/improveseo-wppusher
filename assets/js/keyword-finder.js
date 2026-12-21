@@ -22,7 +22,7 @@
 	var T = function (key, fallback) { return i18n[key] || fallback; };
 
 	var state = { seed: '', items: [], listId: 0, busy: false };
-	var root, seedInput, townSelect, goBtn, leftEl, stateBox, results, headingEl, noteEl, wrap, tipBox, countEl, saveBtn, bulkBtn;
+	var root, seedInput, nationwideBox, goBtn, leftEl, stateBox, results, headingEl, noteEl, wrap, tipBox, countEl, saveBtn, bulkBtn;
 
 	function el(tag, className, text) {
 		var node = document.createElement(tag);
@@ -171,7 +171,12 @@
 			: sprintf(T('ideasForNation', 'Post ideas for %s'), data.seed);
 		noteEl.textContent = '';
 		noteEl.hidden = true;
-		if (data.town_found === false) {
+		var missed = Array.isArray(data.not_found) ? data.not_found : [];
+		if (missed.length && data.place) {
+			// Some saved places are unknown to Google; the search ran for the rest of the service area.
+			noteEl.textContent = sprintf(T('notFound', 'We could not find these places in Google\'s list, so they were left out: %s.'), missed.join(', '));
+			noteEl.hidden = false;
+		} else if (data.town_found === false || missed.length) {
 			noteEl.textContent = T('townNotFound', 'We could not find that town in Google\'s list, so these ideas are for the whole country.');
 			noteEl.hidden = false;
 		}
@@ -209,7 +214,7 @@
 			type: 'POST',
 			dataType: 'json',
 			timeout: 190000,
-			data: { action: 'improveseo_keyword_finder', nonce: cfg.nonce, seed: seed, town: townSelect ? townSelect.value : '' }
+			data: { action: 'improveseo_keyword_finder', nonce: cfg.nonce, seed: seed, nationwide: nationwideBox && nationwideBox.checked ? '1' : '0' }
 		}).done(function (resp) {
 			if (!resp || !resp.success) {
 				var d = (resp && resp.data) || {};
@@ -292,7 +297,7 @@
 		root = document.getElementById('iseo-kf');
 		if (!root) { return; }
 		seedInput = document.getElementById('iseo-kf-seed');
-		townSelect = document.getElementById('iseo-kf-town');
+		nationwideBox = document.getElementById('iseo-kf-nationwide');
 		goBtn = document.getElementById('iseo-kf-go');
 		leftEl = root.querySelector('.iseo-kf-left');
 		stateBox = root.querySelector('.iseo-kf-state');

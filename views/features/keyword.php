@@ -55,7 +55,8 @@ input.sw-save-search-results.keyword_save_result_btn:hover {
         // Keyword Finder (user view; modules/keyword-finder.php, assets/js/keyword-finder.js).
         // Keyword, verdict, one-line reason and "Write this post"; no volume, score or cost.
         if ( function_exists( 'improveseo_keyword_finder_enabled' ) && improveseo_keyword_finder_enabled() ) :
-            $iseo_kf_towns = improveseo_keyword_finder_towns();
+            $iseo_kf_area  = improveseo_keyword_finder_area();
+            $iseo_kf_label = improveseo_keyword_finder_area_label( $iseo_kf_area );
             ?>
         <div class="improve-seo-form-box iseo-kf" id="iseo-kf">
             <div class="iseo-kf-intro">
@@ -67,14 +68,26 @@ input.sw-save-search-results.keyword_save_result_btn:hover {
                     <label for="iseo-kf-seed"><?php esc_html_e( 'Keyword', 'improveseo' ); ?></label>
                     <input type="text" id="iseo-kf-seed" maxlength="200" placeholder="<?php esc_attr_e( 'e.g. your main service', 'improveseo' ); ?>">
                 </div>
-                <div class="iseo-kf-field">
-                    <label for="iseo-kf-town"><?php esc_html_e( 'Where', 'improveseo' ); ?></label>
-                    <select id="iseo-kf-town">
-                        <?php foreach ( $iseo_kf_towns as $iseo_kf_town ) : ?>
-                            <option value="<?php echo esc_attr( $iseo_kf_town ); ?>"><?php echo esc_html( $iseo_kf_town ); ?></option>
-                        <?php endforeach; ?>
-                        <option value=""><?php esc_html_e( 'Nationwide', 'improveseo' ); ?></option>
-                    </select>
+                <div class="iseo-kf-field iseo-kf-field--where">
+                    <span class="iseo-kf-label"><?php esc_html_e( 'Where', 'improveseo' ); ?></span>
+                    <?php if ( '' !== $iseo_kf_label ) : ?>
+                        <p class="iseo-kf-area">
+                            <?php
+                            /* translators: %s: the service area, e.g. "Tampa, FL and 3 more towns" */
+                            echo esc_html( sprintf( __( 'Your service area: %s', 'improveseo' ), $iseo_kf_label ) );
+                            ?>
+                            <a href="<?php echo esc_url( admin_url( 'admin.php?page=improveseo_settings' ) . '#iseo-business-details' ); ?>"><?php esc_html_e( 'Change', 'improveseo' ); ?></a>
+                        </p>
+                        <label class="iseo-kf-nationwide">
+                            <input type="checkbox" id="iseo-kf-nationwide" value="1">
+                            <?php esc_html_e( 'Search nationwide instead', 'improveseo' ); ?>
+                        </label>
+                    <?php else : ?>
+                        <p class="iseo-kf-area">
+                            <?php esc_html_e( 'Nationwide.', 'improveseo' ); ?>
+                            <a href="<?php echo esc_url( admin_url( 'admin.php?page=improveseo_settings' ) . '#iseo-business-details' ); ?>"><?php esc_html_e( 'Set your service area', 'improveseo' ); ?></a>
+                        </p>
+                    <?php endif; ?>
                 </div>
                 <div class="iseo-kf-field iseo-kf-field--go">
                     <button type="button" id="iseo-kf-go" class="iseo-kf-go"><?php esc_html_e( 'Find keywords', 'improveseo' ); ?></button>
@@ -96,6 +109,45 @@ input.sw-save-search-results.keyword_save_result_btn:hover {
                 <div class="iseo-kf-tip" hidden></div>
             </div>
         </div>
+        <?php
+        // Keyword plan (modules/keyword-plan.php, assets/js/keyword-plan.js): the pages worth writing
+        // for one service, grouped and checked against page one of Google. No figures are shown.
+        if ( function_exists( 'improveseo_ajax_keyword_plan_start' ) ) :
+            ?>
+        <div class="improve-seo-form-box iseo-kp" id="iseo-kp">
+            <div class="iseo-kf-intro">
+                <h2 class="iseo-kf-title"><?php esc_html_e( 'Keyword Plan', 'improveseo' ); ?></h2>
+                <p class="iseo-kf-sub"><?php esc_html_e( 'The pages worth writing for one service: your service pages first, then the articles that support them. Each page lists the searches it covers and what to put on it.', 'improveseo' ); ?></p>
+            </div>
+            <form class="iseo-kf-form" onsubmit="return false;">
+                <div class="iseo-kf-field iseo-kf-field--seed">
+                    <label for="iseo-kp-seed"><?php esc_html_e( 'Main service', 'improveseo' ); ?></label>
+                    <input type="text" id="iseo-kp-seed" maxlength="200" placeholder="<?php esc_attr_e( 'e.g. roof repair', 'improveseo' ); ?>">
+                </div>
+                <?php if ( '' !== $iseo_kf_label ) : ?>
+                <div class="iseo-kf-field iseo-kf-field--where">
+                    <label class="iseo-kf-nationwide">
+                        <input type="checkbox" id="iseo-kp-nationwide" value="1">
+                        <?php esc_html_e( 'Plan nationwide instead', 'improveseo' ); ?>
+                    </label>
+                </div>
+                <?php endif; ?>
+                <div class="iseo-kf-field iseo-kf-field--go">
+                    <button type="button" id="iseo-kp-go" class="iseo-kf-go"><?php esc_html_e( 'Make a plan', 'improveseo' ); ?></button>
+                </div>
+            </form>
+            <div class="iseo-kp-state" role="status" aria-live="polite" hidden></div>
+            <div class="iseo-kp-plan" hidden>
+                <p class="iseo-kp-heading"></p>
+                <p class="iseo-kp-note" hidden></p>
+                <div class="iseo-kp-pages"></div>
+            </div>
+            <details class="iseo-kp-saved">
+                <summary><?php esc_html_e( 'Your saved plans', 'improveseo' ); ?></summary>
+                <div class="iseo-kp-saved-list"></div>
+            </details>
+        </div>
+        <?php endif; ?>
         <h2 class="iseo-kf-or"><?php esc_html_e( 'Keyword Generator (AI ideas)', 'improveseo' ); ?></h2>
         <?php endif; ?>
         <div class="improve-seo-form-box" style="padding-bottom: 0;">

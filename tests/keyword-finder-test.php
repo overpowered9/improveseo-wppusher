@@ -28,7 +28,7 @@ function iseo_ok( $cond, $what ) {
 }
 
 global $wpdb;
-$touched = array( 'improveseo_content_v3', 'improveseo_api_key', 'improveseo_site_code', 'improveseo_business_niche', 'improveseo_business_type', 'improveseo_business_service', 'improveseo_business_services', 'improveseo_business_description', 'improveseo_business_towns', 'improveseo_business_reach', 'improveseo_business_city' );
+$touched = array( 'improveseo_content_v3', 'improveseo_api_key', 'improveseo_site_code', 'improveseo_business_niche', 'improveseo_business_type', 'improveseo_business_service', 'improveseo_business_services', 'improveseo_business_description', 'improveseo_business_towns', 'improveseo_business_reach', 'improveseo_business_city', 'improveseo_business_states' );
 $backup  = array();
 foreach ( $touched as $o ) {
 	$backup[ $o ] = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $o ) );
@@ -77,6 +77,7 @@ add_filter( 'pre_http_request', function ( $pre, $args, $url ) {
 		'seed'                => 'dentist',
 		'place'               => 'Palo Alto, California',
 		'town_found'          => true,
+		'not_found'           => array( 'Atlantis, CA', '<b>X</b>' ),
 		'searches_left_today' => 4,
 		'cost_usd'            => 0.1626,
 		'items'               => array(
@@ -113,20 +114,41 @@ iseo_ok( ! improveseo_keyword_finder_enabled(), 'and not while it is off' );
 $set_raw( 'improveseo_content_v3', '1' );
 $biz = improveseo_keyword_finder_business();
 iseo_ok( array( 'niche' => 'Dental/Orthodontics', 'business_type' => 'Dentist', 'services' => 'Cleanings, Implants', 'description' => 'Family dental practice in Palo Alto.' ) === $biz, 'niche label first, then type, services and description (D2)' );
-iseo_ok( array( 'Palo Alto, CA' ) === improveseo_keyword_finder_towns(), 'a local business searches its towns' );
+echo "Service area (20 Dec 2026)\n";
+iseo_ok( array( 'kind' => 'towns', 'towns' => array( 'Palo Alto, CA' ), 'states' => array() ) === improveseo_keyword_finder_area(), 'a local business with one town: that town is the service area' );
+$set_raw( 'improveseo_business_city', 'Palo Alto, CA' );
+$set_raw( 'improveseo_business_towns', "Menlo Park, CA\nMountain View, CA" );
+iseo_ok( array( 'Palo Alto, CA', 'Menlo Park, CA', 'Mountain View, CA' ) === improveseo_keyword_finder_area()['towns'], 'several towns, the business city first' );
+iseo_ok( 'Palo Alto, CA and 2 more towns' === improveseo_keyword_finder_area_label( improveseo_keyword_finder_area() ), 'shown as "Palo Alto, CA and 2 more towns"' );
+iseo_ok( array( 'kind' => 'nationwide', 'towns' => array( 'Palo Alto, CA' ), 'states' => array() ) === improveseo_keyword_finder_area( true ), '"Search nationwide instead": national, page one still from the business city' );
+$set_raw( 'improveseo_business_reach', 'statewide' );
+$set_raw( 'improveseo_business_states', '' );
+iseo_ok( array( 'kind' => 'statewide', 'towns' => array( 'Palo Alto, CA' ), 'states' => array( 'CA' ) ) === improveseo_keyword_finder_area(), 'statewide with no states saved: the business city\'s state' );
+$set_raw( 'improveseo_business_states', "CA\nNevada" );
+iseo_ok( array( 'CA', 'Nevada' ) === improveseo_keyword_finder_area()['states'], 'statewide: the saved states' );
+iseo_ok( 'CA and Nevada' === improveseo_keyword_finder_area_label( improveseo_keyword_finder_area() ), 'shown as "CA and Nevada"' );
+iseo_ok( 'local' === improveseo_business_reach(), 'Content v3 still sees a statewide business as local (its server knows local and nationwide only)' );
+iseo_ok( "FL\nGeorgia\nx" === improveseo_sanitize_business_states( "FL\n\nfl, Georgia\n<b>x</b>" ), 'states: one per line or comma, duplicates and markup removed' );
 $set_raw( 'improveseo_business_reach', 'nationwide' );
-iseo_ok( array() === improveseo_keyword_finder_towns(), 'a nationwide business searches nationwide only' );
+iseo_ok( 'nationwide' === improveseo_keyword_finder_area()['kind'] && '' === improveseo_keyword_finder_area_label( improveseo_keyword_finder_area() ), 'a nationwide business searches nationwide' );
 $set_raw( 'improveseo_business_reach', 'local' );
+$set_raw( 'improveseo_business_city', null );
+$set_raw( 'improveseo_business_towns', "Palo Alto, CA" );
+$set_raw( 'improveseo_business_states', null );
 
 echo "AJAX: a search\n";
-$r = iseo_ajax( 'improveseo_ajax_keyword_finder', array( 'seed' => '  dentist ', 'town' => 'Palo Alto, CA' ) );
+$r = iseo_ajax( 'improveseo_ajax_keyword_finder', array( 'seed' => '  dentist ' ) );
 $c = end( $GLOBALS['iseo_calls'] );
 iseo_ok( ! empty( $r['success'] ), 'success' );
-iseo_ok( $c && array( 'seed' => 'dentist', 'town' => 'Palo Alto, CA', 'business' => $biz ) === $c['body'], 'the server gets the seed, the town and the business, nothing else' );
+iseo_ok( $c && array( 'seed' => 'dentist', 'service_area' => array( 'kind' => 'towns', 'towns' => array( 'Palo Alto, CA' ), 'states' => array() ), 'town' => 'Palo Alto, CA', 'business' => $biz ) === $c['body'], 'the server gets the seed, the service area (plus the town, for an older server) and the business, nothing else' );
+iseo_ok( array( 'Atlantis, CA', 'X' ) === $r['data']['not_found'], 'places Google did not know are passed on, sanitized' );
+$r2 = iseo_ajax( 'improveseo_ajax_keyword_finder', array( 'seed' => 'dentist', 'nationwide' => '1' ) );
+$c2 = end( $GLOBALS['iseo_calls'] );
+iseo_ok( $c2 && 'nationwide' === $c2['body']['service_area']['kind'] && ! isset( $c2['body']['town'] ), '"Search nationwide instead" sends a nationwide area and no town' );
 iseo_ok( $c && 'iseo_test_dummy_key_not_real' === $c['headers']['X-API-Key'] && 'TEST' === $c['headers']['X-Site-Code'], 'with the plugin credentials as headers (never sent to the browser)' );
 iseo_ok( $c && $c['timeout'] >= 150, 'with a timeout long enough for a full search' );
 $d = $r['data'];
-iseo_ok( array( 'items', 'place', 'searches_left_today', 'seed', 'tip', 'town_found' ) === ( function ( $k ) { sort( $k ); return $k; } )( array_keys( $d ) ), 'the browser gets only the user-view keys (no cost, no excluded)' );
+iseo_ok( array( 'items', 'not_found', 'place', 'searches_left_today', 'seed', 'tip', 'town_found' ) === ( function ( $k ) { sort( $k ); return $k; } )( array_keys( $d ) ), 'the browser gets only the user-view keys (no cost, no excluded)' );
 iseo_ok( 4 === count( $d['items'] ), 'a row with a verdict other than Easy win / Possible / Skip is dropped' );
 $keys_ok = true;
 foreach ( $d['items'] as $it ) {
@@ -143,8 +165,6 @@ iseo_ok( ! preg_match( '/volume|score|difficulty|intent|cost|excluded|salary/i',
 
 echo "AJAX: refused before any server call\n";
 $before = count( $GLOBALS['iseo_calls'] );
-$r = iseo_ajax( 'improveseo_ajax_keyword_finder', array( 'seed' => 'dentist', 'town' => 'Austin, TX' ) );
-iseo_ok( empty( $r['success'] ) && count( $GLOBALS['iseo_calls'] ) === $before, 'a town that is not one of the business towns' );
 $r = iseo_ajax( 'improveseo_ajax_keyword_finder', array( 'seed' => '   ', 'town' => '' ) );
 iseo_ok( empty( $r['success'] ) && count( $GLOBALS['iseo_calls'] ) === $before, 'an empty keyword' );
 $editor = wp_insert_user( array( 'user_login' => 'iseo_kf_test_editor', 'user_pass' => wp_generate_password( 24 ), 'user_email' => 'iseo-kf-test-editor@example.invalid', 'role' => 'editor' ) );

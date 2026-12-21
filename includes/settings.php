@@ -47,6 +47,8 @@ function improveseo_init_settings() {
 	// search data lookup and the Target town question in the wizard), and the towns it serves.
 	register_setting('improveseo_business_settings', 'improveseo_business_reach',   array( 'sanitize_callback' => 'improveseo_sanitize_business_reach', 'default' => '' ));
 	register_setting('improveseo_business_settings', 'improveseo_business_towns',   array( 'sanitize_callback' => 'improveseo_sanitize_business_towns', 'default' => '' ));
+	// Keyword Finder service area (20 Dec 2026): the states a statewide business serves.
+	register_setting('improveseo_business_settings', 'improveseo_business_states',  array( 'sanitize_callback' => 'improveseo_sanitize_business_states', 'default' => '' ));
 	// Content v3 Business details (niche profile, proof level, point of view, writer details). The
 	// proof level is only ever set by the user: the niche's default is shown as a suggestion (G1).
 	register_setting('improveseo_business_settings', 'improveseo_business_niche',        array( 'sanitize_callback' => 'improveseo_sanitize_business_niche', 'default' => '' ));
