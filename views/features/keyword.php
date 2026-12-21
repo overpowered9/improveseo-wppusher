@@ -148,8 +148,16 @@ input.sw-save-search-results.keyword_save_result_btn:hover {
             </details>
         </div>
         <?php endif; ?>
-        <h2 class="iseo-kf-or"><?php esc_html_e( 'Keyword Generator (AI ideas)', 'improveseo' ); ?></h2>
         <?php endif; ?>
+        <?php
+        // The old AI Keyword Generator (22 Dec 2026): hidden wherever the Keyword Finder and Keyword
+        // Plan are on. It invents keyword ideas with no search data; the Finder gives real ones
+        // (and saves keyword lists for bulk projects), the Plan turns them into pages. Sites
+        // without the Finder keep it: there it is still the only keyword tool. Saved keyword lists
+        // below stay on every site.
+        $iseo_show_old_generator = ! ( function_exists( 'improveseo_keyword_finder_enabled' ) && improveseo_keyword_finder_enabled() );
+        if ( $iseo_show_old_generator ) :
+            ?>
         <div class="improve-seo-form-box" style="padding-bottom: 0;">
             <form class="improve-seo-form-global">
                 <div class="seo-form-field">
@@ -195,6 +203,7 @@ input.sw-save-search-results.keyword_save_result_btn:hover {
                 </div>
             </form>
         </div>
+        <?php endif; ?>
     </div>
 
    

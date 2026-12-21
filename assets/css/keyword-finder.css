@@ -63,5 +63,4 @@
 .iseo-kf-tip-label { margin: 0 0 4px; font-size: 12.5px; color: #4b5563; }
 .iseo-kf-tip-list { margin: 0 0 0 18px; padding: 0; list-style: disc; font-size: 13px; color: #374151; }
 .iseo-kf-tip-list li { margin: 0 0 2px; line-height: 1.45; }
-.iseo-kf-or { font-size: 16px; font-weight: 600; color: #1b2230; margin: 6px 0 10px; }
 @media (max-width: 600px) { .iseo-kf-table th, .iseo-kf-table td { padding: 8px; } .iseo-kf-act { text-align: left; } }
