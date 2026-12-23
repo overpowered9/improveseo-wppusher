@@ -1,0 +1,305 @@
+/**
+ * Keyword plan: the user view.
+ *
+ *   "Make a plan" → the server builds it in the background → this page polls until it is ready,
+ *   showing service pages as soon as they are saved.
+ *
+ * Each page: its type (Service page / Local article / Article), the main search and the searches it
+ * also covers, a demand label, the questions to answer, local details, and for a service page the
+ * firms in Google's map (the Google Business to-do). "Write this page" opens the single wizard with
+ * the keyword and &kw_plan_item=<id>, so the article is linked to the page.
+ *
+ * No volume, score, chance or cost is shown, or received: modules/keyword-plan.php passes on only
+ * the fields above. Built with DOM APIs and textContent only: nothing is parsed as HTML.
+ */
+(function (window, document, $) {
+	'use strict';
+
+	var cfg = window.improveseoKeywordPlan || {};
+	var i18n = cfg.i18n || {};
+	var T = function (key, fallback) { return i18n[key] || fallback; };
+	var POLL_MS = Math.max(2000, parseInt(cfg.pollMs, 10) || 4000);
+	var MAX_POLLS = 450; // 30 minutes at 4 s: the server gives up on a plan after 20.
+
+	var root, seedInput, nationwideBox, goBtn, stateBox, planBox, headingEl, noteEl, pagesEl, savedBox, savedList;
+	var current = { id: 0, timer: null, polls: 0, busy: false };
+
+	function el(tag, className, text) {
+		var node = document.createElement(tag);
+		if (className) { node.className = className; }
+		if (text !== undefined && text !== null) { node.textContent = text; }
+		return node;
+	}
+
+	function sprintf(tpl) {
+		var args = Array.prototype.slice.call(arguments, 1);
+		var i = 0;
+		return String(tpl).replace(/%(\d+\$)?[sd]/g, function (m, pos) {
+			var v = pos ? args[parseInt(pos, 10) - 1] : args[i++];
+			return v === undefined ? '' : String(v);
+		});
+	}
+
+	function post(action, data) {
+		return $.ajax({
+			url: cfg.ajaxUrl,
+			method: 'POST',
+			dataType: 'json',
+			timeout: 45000,
+			data: $.extend({ action: action, nonce: cfg.nonce }, data || {})
+		});
+	}
+
+	function setState(kind, message) {
+		if (!message) {
+			stateBox.hidden = true;
+			stateBox.textContent = '';
+			return;
+		}
+		stateBox.hidden = false;
+		stateBox.className = 'iseo-kp-state iseo-kp-state--' + kind;
+		stateBox.textContent = '';
+		if (kind === 'loading') { stateBox.appendChild(el('span', 'iseo-kp-spinner')); }
+		stateBox.appendChild(el('span', '', message));
+	}
+
+	function showFailure(d) {
+		d = d || {};
+		if (d.not_connected && typeof window.iseoShowConnectionGuard === 'function') { window.iseoShowConnectionGuard(); }
+		var title = d.no_credits ? T('noCredits', 'Not enough credits') : (d.limit_reached ? T('limitTitle', 'Daily limit reached') : '');
+		var message = d.message || T('failed', 'The plan could not be loaded. Please try again.');
+		if (title && window.iseoModal && typeof window.iseoModal.warning === 'function') {
+			window.iseoModal.warning({ title: title, message: message });
+			setState('', '');
+		} else {
+			setState('error', message);
+		}
+	}
+
+	function stopPolling() {
+		if (current.timer) { window.clearTimeout(current.timer); }
+		current.timer = null;
+	}
+
+	function writeUrl(item) {
+		var url = cfg.writePostUrl || '';
+		if (!url) { return '#'; }
+		return url + '&keyword=' + encodeURIComponent(item.main_keyword) + '&kw_src=finder&kw_plan_item=' + item.id;
+	}
+
+	function list(title, values, className) {
+		if (!values || !values.length) { return null; }
+		var box = el('div', 'iseo-kp-block ' + (className || ''));
+		box.appendChild(el('p', 'iseo-kp-block-title', title));
+		var ul = el('ul', 'iseo-kp-list');
+		values.forEach(function (v) { ul.appendChild(el('li', '', v)); });
+		box.appendChild(ul);
+		return box;
+	}
+
+	function setItemStatus(item, status, card) {
+		card.classList.add('is-busy');
+		post('improveseo_keyword_plan_item_status', { item: item.id, status: status }).done(function (r) {
+			if (r && r.success) {
+				item.status = status;
+				item.can_write = status !== 'dismissed';
+				card.parentNode.replaceChild(renderCard(item), card);
+			} else {
+				card.classList.remove('is-busy');
+				showFailure(r && r.data);
+			}
+		}).fail(function () {
+			card.classList.remove('is-busy');
+			setState('error', T('failed', 'The plan could not be loaded. Please try again.'));
+		});
+	}
+
+	function renderCard(item) {
+		var card = el('div', 'iseo-kp-card iseo-kp-card--' + item.page_type + (item.status === 'dismissed' ? ' is-dismissed' : ''));
+		var head = el('div', 'iseo-kp-card-head');
+		head.appendChild(el('span', 'iseo-kp-type', item.page_label));
+		if (item.demand_label) { head.appendChild(el('span', 'iseo-kp-demand', item.demand_label)); }
+		if (item.status === 'published') {
+			head.appendChild(el('span', 'iseo-kp-badge iseo-kp-badge--published', T('published', 'Published')));
+		} else if (item.written) {
+			head.appendChild(el('span', 'iseo-kp-badge iseo-kp-badge--written', T('written', 'Written')));
+		} else if (item.status === 'dismissed') {
+			head.appendChild(el('span', 'iseo-kp-badge', T('dismissed', 'Dismissed')));
+		}
+		card.appendChild(head);
+		card.appendChild(el('h3', 'iseo-kp-main', item.main_keyword));
+
+		if (item.supporting && item.supporting.length) {
+			var also = el('p', 'iseo-kp-also');
+			also.appendChild(el('strong', '', T('keywords', 'Also covers') + ': '));
+			also.appendChild(document.createTextNode(item.supporting.join(', ')));
+			card.appendChild(also);
+		}
+		[list(T('outline', 'Questions to answer'), item.outline, 'iseo-kp-outline'),
+			list(T('local', 'Local details to mention'), item.local_details, 'iseo-kp-local')].forEach(function (b) {
+			if (b) { card.appendChild(b); }
+		});
+		if (item.map_firms && item.map_firms.length) {
+			var firms = item.map_firms.map(function (f) {
+				return f.rating !== null && f.reviews !== null ? f.name + ' (' + sprintf(T('rating', '%1$s stars, %2$s reviews'), f.rating, f.reviews) + ')' : f.name;
+			});
+			var gbp = list(T('mapFirms', 'Google Maps shows these firms for this search:'), firms, 'iseo-kp-gbp');
+			if (gbp) { card.appendChild(gbp); }
+		}
+
+		var actions = el('div', 'iseo-kp-actions');
+		if (item.published_url) {
+			var view = el('a', 'iseo-kp-link', T('view', 'View'));
+			view.href = item.published_url;
+			view.target = '_blank';
+			view.rel = 'noopener';
+			actions.appendChild(view);
+		}
+		if (item.can_write) {
+			var write = el('a', 'iseo-kp-write', item.written ? T('writeAgain', 'Write again') : T('writePage', 'Write this page'));
+			write.href = writeUrl(item);
+			actions.appendChild(write);
+		}
+		if (item.status === 'suggested' || item.status === 'dismissed') {
+			var toggle = el('button', 'iseo-kp-dismiss', item.status === 'dismissed' ? T('restore', 'Bring back') : T('dismiss', 'Not for me'));
+			toggle.type = 'button';
+			toggle.addEventListener('click', function () { setItemStatus(item, item.status === 'dismissed' ? 'suggested' : 'dismissed', card); });
+			actions.appendChild(toggle);
+		}
+		card.appendChild(actions);
+		return card;
+	}
+
+	function renderPlan(plan) {
+		planBox.hidden = false;
+		headingEl.textContent = plan.area_label
+			? sprintf(T('planFor', 'Plan for %1$s in %2$s'), plan.seed, plan.area_label)
+			: sprintf(T('planForNation', 'Plan for %s'), plan.seed);
+		pagesEl.textContent = '';
+		(plan.items || []).forEach(function (item) { pagesEl.appendChild(renderCard(item)); });
+		if (plan.status === 'running') {
+			noteEl.hidden = !(plan.items && plan.items.length);
+			noteEl.textContent = T('stillWorking', 'More pages are on the way. You can start writing the ones below.');
+			setState('loading', plan.stage_label || T('starting', 'Starting your plan…'));
+		} else if (plan.status === 'failed') {
+			noteEl.hidden = true;
+			setState('error', plan.error || T('failed', 'The plan could not be loaded. Please try again.'));
+		} else {
+			noteEl.hidden = true;
+			setState('', '');
+		}
+	}
+
+	function poll() {
+		var id = current.id;
+		post('improveseo_keyword_plan_get', { id: id }).done(function (r) {
+			if (id !== current.id) { return; }
+			if (!r || !r.success) {
+				stopPolling();
+				goBtn.disabled = false;
+				showFailure(r && r.data);
+				return;
+			}
+			renderPlan(r.data);
+			if (r.data.status === 'running' && ++current.polls < MAX_POLLS) {
+				current.timer = window.setTimeout(poll, POLL_MS);
+			} else {
+				stopPolling();
+				goBtn.disabled = false;
+				loadSaved();
+			}
+		}).fail(function () {
+			if (id !== current.id) { return; }
+			// A dropped poll is not a failed plan: try again a little later.
+			if (++current.polls < MAX_POLLS) { current.timer = window.setTimeout(poll, POLL_MS * 2); }
+		});
+	}
+
+	function openPlan(id) {
+		stopPolling();
+		current.id = id;
+		current.polls = 0;
+		pagesEl.textContent = '';
+		planBox.hidden = true;
+		setState('loading', T('starting', 'Starting your plan…'));
+		poll();
+	}
+
+	function start() {
+		if (current.busy) { return; }
+		var seed = (seedInput.value || '').trim();
+		if (!seed) {
+			setState('error', T('seedRequired', 'Please enter your main service to plan for.'));
+			seedInput.focus();
+			return;
+		}
+		current.busy = true;
+		goBtn.disabled = true;
+		stopPolling();
+		planBox.hidden = true;
+		setState('loading', T('starting', 'Starting your plan…'));
+		post('improveseo_keyword_plan_start', { seed: seed, nationwide: nationwideBox && nationwideBox.checked ? '1' : '' }).done(function (r) {
+			if (r && r.success && r.data && r.data.plan_id) {
+				openPlan(r.data.plan_id);
+			} else {
+				goBtn.disabled = false;
+				showFailure(r && r.data);
+			}
+		}).fail(function () {
+			goBtn.disabled = false;
+			setState('error', T('failed', 'The plan could not be loaded. Please try again.'));
+		}).always(function () { current.busy = false; });
+	}
+
+	function loadSaved() {
+		post('improveseo_keyword_plan_list').done(function (r) {
+			savedList.textContent = '';
+			var plans = r && r.success && r.data ? r.data.plans || [] : [];
+			if (!plans.length) {
+				savedList.appendChild(el('p', 'iseo-kp-empty', T('noPlans', 'No plans yet.')));
+				return;
+			}
+			var ul = el('ul', 'iseo-kp-saved-items');
+			plans.forEach(function (p) {
+				var li = el('li', 'iseo-kp-saved-item');
+				var label = p.area_label ? sprintf(T('planFor', 'Plan for %1$s in %2$s'), p.seed, p.area_label) : sprintf(T('planForNation', 'Plan for %s'), p.seed);
+				li.appendChild(el('span', 'iseo-kp-saved-name', label));
+				var date = p.created_at ? new Date(p.created_at) : null;
+				if (date && !isNaN(date.getTime())) { li.appendChild(el('span', 'iseo-kp-saved-date', date.toLocaleDateString())); }
+				var info = p.status === 'running' ? T('building', 'Being built') : (p.status === 'failed' ? T('failedShort', 'Not finished') : sprintf(T('planCounts', '%1$d pages · %2$d written · %3$d published'), p.pages, p.written, p.published));
+				li.appendChild(el('span', 'iseo-kp-saved-info', info));
+				if (p.status !== 'failed') {
+					var open = el('button', 'iseo-kp-open', T('open', 'Open'));
+					open.type = 'button';
+					open.addEventListener('click', function () {
+						goBtn.disabled = p.status === 'running';
+						openPlan(p.id);
+						root.scrollIntoView({ behavior: 'smooth', block: 'start' });
+					});
+					li.appendChild(open);
+				}
+				ul.appendChild(li);
+			});
+			savedList.appendChild(ul);
+		});
+	}
+
+	$(function () {
+		root = document.getElementById('iseo-kp');
+		if (!root) { return; }
+		seedInput = document.getElementById('iseo-kp-seed');
+		nationwideBox = document.getElementById('iseo-kp-nationwide');
+		goBtn = document.getElementById('iseo-kp-go');
+		stateBox = root.querySelector('.iseo-kp-state');
+		planBox = root.querySelector('.iseo-kp-plan');
+		headingEl = root.querySelector('.iseo-kp-heading');
+		noteEl = root.querySelector('.iseo-kp-note');
+		pagesEl = root.querySelector('.iseo-kp-pages');
+		savedBox = root.querySelector('.iseo-kp-saved');
+		savedList = root.querySelector('.iseo-kp-saved-list');
+
+		goBtn.addEventListener('click', start);
+		seedInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); start(); } });
+		savedBox.addEventListener('toggle', function () { if (savedBox.open) { loadSaved(); } });
+	});
+}(window, document, jQuery));

@@ -142,6 +142,8 @@ if (file_exists(dirname(__FILE__) . '/modules/keyword-data.php'))
 // keyword-data request helper above and the Business details helpers in content-v3.php.
 if (file_exists(dirname(__FILE__) . '/modules/keyword-finder.php'))
 	include_once dirname(__FILE__) . '/modules/keyword-finder.php';
+if (file_exists(dirname(__FILE__) . '/modules/keyword-plan.php'))
+	include_once dirname(__FILE__) . '/modules/keyword-plan.php';
 
 // Content v3: the "Use Content v3" switch, the server status check and the v3 wizard calls.
 if (file_exists(dirname(__FILE__) . '/modules/content-v3.php'))

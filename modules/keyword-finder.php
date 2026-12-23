@@ -15,8 +15,9 @@
  * Flow: browser → admin-ajax `improveseo_keyword_finder` (nonce + manage_options) → server
  * POST /api/v1/keyword-finder/site/discover (x-api-key + x-site-code, the same helper and headers
  * as the keyword metrics call). The business context for the relevance check (change 1) comes
- * from Business details: niche (label), business type, services and description. The town comes
- * from the business towns, and the user can only pick one of those (or nationwide).
+ * from Business details: niche (label), business type, services and description. Where the search
+ * runs is the service area saved in Business details (towns, statewide or nationwide; decided 20 Dec
+ * 2026); the only choice on the page is "Search nationwide instead".
  *
  * Saving a list and creating a bulk project reuse the existing handler
  * (sw_saved_search_results_keyword) and the Bulk wizard; "Write this post" reuses the existing
@@ -94,16 +95,42 @@ function improveseo_keyword_finder_business() {
 }
 
 /**
- * The places the user can search for: the business towns for a local business, none (nationwide)
- * for a nationwide one.
+ * The service area the search runs for (Business details). With $nationwide, national figures
+ * instead, still checking page one from the business city.
  *
- * @return string[]
+ * @param bool $nationwide The user ticked "Search nationwide instead".
+ * @return array{kind:string,towns:string[],states:string[]}
  */
-function improveseo_keyword_finder_towns() {
-	if ( 'nationwide' === (string) get_option( 'improveseo_business_reach', '' ) ) {
-		return array();
+function improveseo_keyword_finder_area( $nationwide = false ) {
+	$area = function_exists( 'improveseo_business_service_area' )
+		? improveseo_business_service_area()
+		: array( 'kind' => 'nationwide', 'towns' => array(), 'states' => array() );
+	if ( $nationwide ) {
+		return array( 'kind' => 'nationwide', 'towns' => array_slice( $area['towns'], 0, 1 ), 'states' => array() );
 	}
-	return function_exists( 'improveseo_business_towns' ) ? improveseo_business_towns() : array();
+	return $area;
+}
+
+/**
+ * The service area in words for the page: "Tampa, FL and 3 more towns", "FL and GA", or '' for
+ * nationwide.
+ *
+ * @param array $area improveseo_keyword_finder_area().
+ * @return string
+ */
+function improveseo_keyword_finder_area_label( array $area ) {
+	if ( 'towns' === $area['kind'] && ! empty( $area['towns'] ) ) {
+		$more = count( $area['towns'] ) - 1;
+		/* translators: 1: the business city, 2: how many other towns */
+		return $more > 0 ? sprintf( _n( '%1$s and %2$d more town', '%1$s and %2$d more towns', $more, 'improveseo' ), $area['towns'][0], $more ) : $area['towns'][0];
+	}
+	if ( 'statewide' === $area['kind'] && ! empty( $area['states'] ) ) {
+		$states = $area['states'];
+		$last   = array_pop( $states );
+		/* translators: 1: states, comma separated, 2: the last state */
+		return empty( $states ) ? $last : sprintf( __( '%1$s and %2$s', 'improveseo' ), implode( ', ', $states ), $last );
+	}
+	return '';
 }
 
 /**
@@ -139,6 +166,7 @@ function improveseo_keyword_finder_user_payload( array $data ) {
 		'seed'                => isset( $data['seed'] ) ? sanitize_text_field( (string) $data['seed'] ) : '',
 		'place'               => isset( $data['place'] ) && is_string( $data['place'] ) ? sanitize_text_field( $data['place'] ) : '',
 		'town_found'          => isset( $data['town_found'] ) ? ( null === $data['town_found'] ? null : (bool) $data['town_found'] ) : null,
+		'not_found'           => isset( $data['not_found'] ) && is_array( $data['not_found'] ) ? array_values( array_filter( array_map( 'sanitize_text_field', array_map( 'strval', array_slice( $data['not_found'], 0, 35 ) ) ) ) ) : array(),
 		'items'               => $items,
 		'tip'                 => $tip,
 		'searches_left_today' => isset( $data['searches_left_today'] ) ? max( 0, (int) $data['searches_left_today'] ) : null,
@@ -149,7 +177,7 @@ add_action( 'wp_ajax_improveseo_keyword_finder', 'improveseo_ajax_keyword_finder
 /**
  * AJAX: run one Finder search for this site.
  *
- * POST: nonce, seed, town ('' = nationwide; otherwise one of the business towns).
+ * POST: nonce, seed, nationwide ('1' = search nationwide instead of the service area).
  */
 function improveseo_ajax_keyword_finder() {
 	check_ajax_referer( 'improveseo_ajax', 'nonce' );
@@ -166,19 +194,20 @@ function improveseo_ajax_keyword_finder() {
 		wp_send_json_error( array( 'message' => __( 'Please enter a keyword to search for.', 'improveseo' ) ), 400 );
 	}
 
-	$town  = isset( $_POST['town'] ) ? sanitize_text_field( wp_unslash( $_POST['town'] ) ) : '';
-	$towns = improveseo_keyword_finder_towns();
-	if ( '' !== $town && ! in_array( $town, $towns, true ) ) {
-		wp_send_json_error( array( 'message' => __( 'Please pick one of your business towns.', 'improveseo' ) ), 400 );
-	}
+	$nationwide = isset( $_POST['nationwide'] ) && '1' === $_POST['nationwide']; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- compared to a literal.
+	$area       = improveseo_keyword_finder_area( $nationwide );
 
-	$body = array( 'seed' => $seed );
-	if ( '' !== $town ) {
-		$body['town'] = $town;
-		$hint         = function_exists( 'improveseo_business_state_hint' ) ? improveseo_business_state_hint() : '';
-		if ( '' !== $hint ) {
-			$body['state_hint'] = $hint;
-		}
+	$body = array(
+		'seed'         => $seed,
+		'service_area' => $area,
+	);
+	// A server from before the service area reads only `town`: the business city keeps it local.
+	if ( 'towns' === $area['kind'] ) {
+		$body['town'] = $area['towns'][0];
+	}
+	$hint = function_exists( 'improveseo_business_state_hint' ) ? improveseo_business_state_hint() : '';
+	if ( '' !== $hint && ! empty( $area['towns'] ) ) {
+		$body['state_hint'] = $hint;
 	}
 	$business = improveseo_keyword_finder_business();
 	if ( ! empty( $business ) ) {
@@ -247,6 +276,8 @@ function improveseo_keyword_finder_assets() {
 				/* translators: %s: the seed keyword */
 				'ideasForNation' => __( 'Post ideas for %s', 'improveseo' ),
 				'townNotFound'   => __( 'We could not find that town in Google\'s list, so these ideas are for the whole country.', 'improveseo' ),
+				/* translators: %s: towns or states, comma separated */
+				'notFound'       => __( 'We could not find these places in Google\'s list, so they were left out: %s. Add the state to a town (e.g. "Española, NM") in Business details.', 'improveseo' ),
 				'loading'        => __( 'Finding keywords your customers search for. This can take up to a minute…', 'improveseo' ),
 				'failed'         => __( 'The keyword search failed. Please try again.', 'improveseo' ),
 				'empty'          => __( 'No post ideas came back for that keyword. Try a broader keyword, such as your main service.', 'improveseo' ),
