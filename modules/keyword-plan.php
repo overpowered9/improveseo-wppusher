@@ -144,6 +144,8 @@ function improveseo_keyword_plan_view_payload( array $data ) {
 		'seed'        => sanitize_text_field( (string) ( isset( $data['seed'] ) ? $data['seed'] : '' ) ),
 		'area_label'  => sanitize_text_field( (string) ( isset( $data['area_label'] ) ? $data['area_label'] : '' ) ),
 		'error'       => isset( $data['error'] ) && is_string( $data['error'] ) ? sanitize_text_field( $data['error'] ) : '',
+		// How the plan was found, in plain words (the search was widened, or data is thin). Optional.
+		'note'        => isset( $data['note'] ) && is_string( $data['note'] ) ? sanitize_text_field( $data['note'] ) : '',
 		'items'       => $items,
 	);
 }
