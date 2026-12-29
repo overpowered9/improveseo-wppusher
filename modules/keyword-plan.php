@@ -210,6 +210,11 @@ function improveseo_ajax_keyword_plan_start() {
 	if ( ! empty( $business ) ) {
 		$body['business'] = $business;
 	}
+	// Business details "Proof": a town it names counts as local proof, so the plan may suggest a page for that town.
+	$proof = function_exists( 'improveseo_business_proof' ) ? improveseo_business_proof() : '';
+	if ( '' !== $proof ) {
+		$body['proof'] = function_exists( 'mb_substr' ) ? mb_substr( $proof, 0, 1500 ) : substr( $proof, 0, 1500 );
+	}
 
 	$error = '';
 	$nc    = false;
