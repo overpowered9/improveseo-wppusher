@@ -135,6 +135,9 @@ function improveseo_keyword_plan_view_payload( array $data ) {
 			'can_write'     => ! empty( $item['can_write'] ),
 			// 1–5: the page's place in "Start here" (the first pages to write); 0 when not in it.
 			'start_here'    => isset( $item['start_here'] ) && is_numeric( $item['start_here'] ) ? min( 5, absint( $item['start_here'] ) ) : 0,
+			// "Write this page": the Target town the wizard preselects ('' = none), or "Not about a specific location".
+			'post_town'     => isset( $item['post_town'] ) && is_string( $item['post_town'] ) ? sanitize_text_field( $item['post_town'] ) : '',
+			'post_no_town'  => ! empty( $item['post_not_about_location'] ),
 		);
 	}
 	$status = isset( $data['status'] ) && in_array( $data['status'], array( 'running', 'ready', 'failed' ), true ) ? $data['status'] : 'failed';
@@ -307,6 +310,31 @@ function improveseo_ajax_keyword_plan_item_status() {
 function improveseo_keyword_plan_item_from_request() {
 	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- pre-fills a hidden field; changes nothing.
 	return isset( $_GET['kw_plan_item'] ) ? absint( wp_unslash( $_GET['kw_plan_item'] ) ) : 0;
+}
+
+/**
+ * The Target town the plan suggests for the page the wizard was opened for (&kw_town=): one of the
+ * given towns (the wizard's own list), '__none' for "Not about a specific location", or ''.
+ * Only a preselection: the user can still choose another.
+ *
+ * @param string[] $towns The towns the wizard offers.
+ * @return string
+ */
+function improveseo_keyword_plan_town_from_request( $towns ) {
+	// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- preselects a field; changes nothing.
+	$want = isset( $_GET['kw_town'] ) ? sanitize_text_field( wp_unslash( $_GET['kw_town'] ) ) : '';
+	if ( '' === $want || ! improveseo_keyword_plan_item_from_request() ) {
+		return '';
+	}
+	if ( '__none' === $want ) {
+		return '__none';
+	}
+	foreach ( (array) $towns as $town ) {
+		if ( 0 === strcasecmp( trim( (string) $town ), $want ) ) {
+			return (string) $town;
+		}
+	}
+	return '';
 }
 
 add_action( 'transition_post_status', 'improveseo_keyword_plan_on_publish', 10, 3 );

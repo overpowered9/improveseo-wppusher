@@ -84,7 +84,10 @@
 	function writeUrl(item) {
 		var url = cfg.writePostUrl || '';
 		if (!url) { return '#'; }
-		return url + '&keyword=' + encodeURIComponent(item.main_keyword) + '&kw_src=finder&kw_plan_item=' + item.id;
+		// The plan's Target town for this page, preselected in the wizard (the user can change it).
+		var town = item.post_no_town ? '__none' : (item.post_town || '');
+		return url + '&keyword=' + encodeURIComponent(item.main_keyword) + '&kw_src=finder&kw_plan_item=' + item.id +
+			(town ? '&kw_town=' + encodeURIComponent(town) : '');
 	}
 
 	function list(title, values, className) {

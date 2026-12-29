@@ -821,6 +821,8 @@ global $ai_modal_type;
                     // sends the choice with Generate title and shows the town check line.
                     if ( function_exists( 'improveseo_content_v3_active' ) && improveseo_content_v3_active() && 'local' === improveseo_business_reach() ) :
                         $iseo_v3_towns = improveseo_business_towns();
+                        // "Write this page" from a keyword plan: the plan's town for the page, preselected.
+                        $iseo_v3_pick = function_exists( 'improveseo_keyword_plan_town_from_request' ) ? improveseo_keyword_plan_town_from_request( $iseo_v3_towns ) : '';
                         ?>
                     <div class="seo-form-field" id="iseo_v3_town_wrap">
                         <label for="iseo_v3_target_town"><?php esc_html_e( 'Target town', 'improveseo' ); ?>
@@ -833,12 +835,12 @@ global $ai_modal_type;
                             </span>
                         </label>
                         <select class="form-control" id="iseo_v3_target_town" name="iseo_v3_target_town" style="max-width:100% !important;">
-                            <option value="" selected><?php esc_html_e( '— Choose the town this post is about —', 'improveseo' ); ?></option>
+                            <option value="" <?php selected( $iseo_v3_pick, '' ); ?>><?php esc_html_e( '— Choose the town this post is about —', 'improveseo' ); ?></option>
                             <?php foreach ( $iseo_v3_towns as $iseo_v3_i => $iseo_v3_town ) : ?>
-                                <option value="<?php echo esc_attr( $iseo_v3_town ); ?>"><?php echo esc_html( $iseo_v3_town ); ?></option>
+                                <option value="<?php echo esc_attr( $iseo_v3_town ); ?>" <?php selected( $iseo_v3_pick, $iseo_v3_town ); ?>><?php echo esc_html( $iseo_v3_town ); ?></option>
                             <?php endforeach; ?>
                             <option value="__new"><?php esc_html_e( 'A new town…', 'improveseo' ); ?></option>
-                            <option value="__none"><?php esc_html_e( 'Not about a specific location', 'improveseo' ); ?></option>
+                            <option value="__none" <?php selected( $iseo_v3_pick, '__none' ); ?>><?php esc_html_e( 'Not about a specific location', 'improveseo' ); ?></option>
                         </select>
                         <input type="text" class="form-control" id="iseo_v3_new_town" maxlength="120" placeholder="<?php esc_attr_e( 'Town, ST (for example Española, NM)', 'improveseo' ); ?>" style="display:none;margin-top:6px;">
                         <span id="error_iseo_v3_target_town" style="color: red;"></span>
