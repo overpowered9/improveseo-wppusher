@@ -116,8 +116,10 @@
 
 	function renderCard(item) {
 		var card = el('div', 'iseo-kp-card iseo-kp-card--' + item.page_type + (item.status === 'dismissed' ? ' is-dismissed' : ''));
+		card.id = 'iseo-kp-item-' + item.id;
 		var head = el('div', 'iseo-kp-card-head');
 		head.appendChild(el('span', 'iseo-kp-type', item.page_label));
+		if (item.start_here) { head.appendChild(el('span', 'iseo-kp-badge iseo-kp-badge--start', sprintf(T('startBadge', 'Start here #%d'), item.start_here))); }
 		if (item.demand_label) { head.appendChild(el('span', 'iseo-kp-demand', item.demand_label)); }
 		if (item.status === 'published') {
 			head.appendChild(el('span', 'iseo-kp-badge iseo-kp-badge--published', T('published', 'Published')));
@@ -170,12 +172,35 @@
 		return card;
 	}
 
+	/** "Start here": the 3–5 pages to write first, in order, each linked to its card. */
+	function renderStartHere(plan) {
+		var first = (plan.items || []).filter(function (i) { return i.start_here && i.status !== 'dismissed'; })
+			.sort(function (a, b) { return a.start_here - b.start_here; });
+		if (!first.length || plan.status !== 'ready') { return null; }
+		var box = el('div', 'iseo-kp-start');
+		box.appendChild(el('p', 'iseo-kp-block-title', T('startHere', 'Start here')));
+		box.appendChild(el('p', 'iseo-kp-start-hint', T('startHereHint', 'Write these pages first.')));
+		var ol = el('ol', 'iseo-kp-start-list');
+		first.forEach(function (item) {
+			var li = el('li', '');
+			var jump = el('a', 'iseo-kp-start-link', item.main_keyword);
+			jump.href = '#iseo-kp-item-' + item.id;
+			li.appendChild(jump);
+			li.appendChild(el('span', 'iseo-kp-start-type', ' · ' + item.page_label));
+			ol.appendChild(li);
+		});
+		box.appendChild(ol);
+		return box;
+	}
+
 	function renderPlan(plan) {
 		planBox.hidden = false;
 		headingEl.textContent = plan.area_label
 			? sprintf(T('planFor', 'Plan for %1$s in %2$s'), plan.seed, plan.area_label)
 			: sprintf(T('planForNation', 'Plan for %s'), plan.seed);
 		pagesEl.textContent = '';
+		var start = renderStartHere(plan);
+		if (start) { pagesEl.appendChild(start); }
 		(plan.items || []).forEach(function (item) { pagesEl.appendChild(renderCard(item)); });
 		if (plan.status === 'running') {
 			noteEl.hidden = !(plan.items && plan.items.length);

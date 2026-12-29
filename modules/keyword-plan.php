@@ -133,6 +133,8 @@ function improveseo_keyword_plan_view_payload( array $data ) {
 			'written'       => ! empty( $item['written'] ),
 			'published_url' => isset( $item['published_url'] ) && is_string( $item['published_url'] ) ? esc_url_raw( $item['published_url'] ) : '',
 			'can_write'     => ! empty( $item['can_write'] ),
+			// 1–5: the page's place in "Start here" (the first pages to write); 0 when not in it.
+			'start_here'    => isset( $item['start_here'] ) && is_numeric( $item['start_here'] ) ? min( 5, absint( $item['start_here'] ) ) : 0,
 		);
 	}
 	$status = isset( $data['status'] ) && in_array( $data['status'], array( 'running', 'ready', 'failed' ), true ) ? $data['status'] : 'failed';
@@ -386,6 +388,10 @@ function improveseo_keyword_plan_assets() {
 				/* translators: %s: the service */
 				'planForNation' => __( 'Plan for %s', 'improveseo' ),
 				'stillWorking' => __( 'More pages are on the way. You can start writing the ones below.', 'improveseo' ),
+				'startHere'    => __( 'Start here', 'improveseo' ),
+				'startHereHint' => __( 'Write these pages first: the people searching them are closest to hiring, and page one of Google looks open to a new page.', 'improveseo' ),
+				/* translators: %d: place in the Start here list */
+				'startBadge'   => __( 'Start here #%d', 'improveseo' ),
 				'keywords'     => __( 'Also covers', 'improveseo' ),
 				'outline'      => __( 'Questions to answer', 'improveseo' ),
 				'local'        => __( 'Local details to mention', 'improveseo' ),
