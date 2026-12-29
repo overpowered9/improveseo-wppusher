@@ -33,6 +33,24 @@
     return ($('#seed_keyword').val() || '').trim();
   }
 
+  /**
+   * "Write this page" from a keyword plan: the page id, while the keyword is still the page's main
+   * keyword ('' otherwise). The server reads the page's supporting searches, questions and local
+   * details itself; another keyword means another post, so the page is left out.
+   */
+  function planItem() {
+    var $p = $('#iseo_plan_item');
+    var id = parseInt($p.attr('data-item'), 10) || 0;
+    if (!id) { return ''; }
+    var k = String($p.attr('data-keyword') || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    return k === seedKeyword().replace(/\s+/g, ' ').toLowerCase() ? String(id) : '';
+  }
+  // The article request reads the hidden field itself: keep it in step with the keyword.
+  $(document).on('input change', '#seed_keyword', function () {
+    var $p = $('#iseo_plan_item');
+    if ($p.length && $p.attr('data-item')) { $p.val(planItem() || '0'); }
+  });
+
   /** {town, notAbout, ok} for the current choice; ok is false for a local business with no choice. */
   function townChoice() {
     var $sel = $('#iseo_v3_target_town');
@@ -157,6 +175,7 @@
       niche: nicheLabel(),
       niche_other: nicheOther(),
       regenerate: regenerate ? '1' : '0',
+      plan_item: planItem(),
       // FD2 / FD4: this post's ideal client and service (absent → Business details).
       ideal_client: idealClient() === null ? undefined : idealClient(),
       featured_service: serviceValue() === null ? undefined : serviceValue()
@@ -455,7 +474,8 @@
         not_about_location: c.notAbout ? '1' : '0',
         language: $('#language').val() || '',
         niche: nicheLabel(),
-        niche_other: nicheOther()
+        niche_other: nicheOther(),
+        plan_item: planItem()
       }), { timeout: 450000 }).then(function (r) {
         hideLoading();
         if (!r.ok) {

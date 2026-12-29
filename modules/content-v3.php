@@ -851,6 +851,17 @@ function improveseo_v3_default_language() {
 	return 'US English';
 }
 
+/**
+ * The keyword plan page a wizard step is for (POST plan_item; content-v3-wizard.js sends it only
+ * while the keyword is still the page's), or null. The server checks the page is this user's.
+ *
+ * @return int|null
+ */
+function improveseo_content_v3_plan_item_from_post() {
+	$id = isset( $_POST['plan_item'] ) ? absint( wp_unslash( $_POST['plan_item'] ) ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- the AJAX handler checked the nonce.
+	return $id > 0 ? $id : null;
+}
+
 add_action( 'wp_ajax_improveseo_v3_generate_title', 'improveseo_ajax_v3_generate_title' );
 function improveseo_ajax_v3_generate_title() {
 	check_ajax_referer( 'improveseo_ajax', 'nonce' );
@@ -887,6 +898,8 @@ function improveseo_ajax_v3_generate_title() {
 		'regenerate'         => isset( $_POST['regenerate'] ) && '1' === $_POST['regenerate'], // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- compared to a literal.
 		// T5: the business-level proof level (decided 3 Nov). Standard unless the user chose Regulated.
 		'proof_level'        => improveseo_business_proof_level(),
+		// Keyword plan: the page this post is for; the server adds its searches to the title's data.
+		'plan_item_id'       => improveseo_content_v3_plan_item_from_post(),
 	);
 	$ideal_client = improveseo_v3_wizard_value( 'ideal_client', 'improveseo_business_ideal_client', 300 );
 	if ( '' !== $ideal_client ) {
@@ -1180,6 +1193,8 @@ function improveseo_ajax_v3_approve_title() {
 		'not_about_location' => $not_about,
 		'state_hint'         => improveseo_business_state_hint(),
 		'proof_level'        => improveseo_business_proof_level(),
+		// Keyword plan: the page this post is for; Research and the Planner get its searches first.
+		'plan_item_id'       => improveseo_content_v3_plan_item_from_post(),
 	);
 	$description = trim( (string) get_option( 'improveseo_business_description', '' ) );
 	if ( '' !== $description ) {

@@ -185,7 +185,9 @@
 			noteEl.hidden = true;
 			setState('error', plan.error || T('failed', 'The plan could not be loaded. Please try again.'));
 		} else {
-			noteEl.hidden = true;
+			// A finished plan may say how it was found (few people search the service in those words).
+			noteEl.hidden = !plan.note;
+			noteEl.textContent = plan.note || '';
 			setState('', '');
 		}
 	}
