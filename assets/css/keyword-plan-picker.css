@@ -35,3 +35,4 @@
 .iseo-kp-card.has-articles { border-color: #f5c46b; }
 .iseo-kp-articles { background: #fff7e6; border-radius: 6px; padding: 8px 10px; }
 .iseo-kp-articles .iseo-kp-list a { margin-left: 4px; }
+.iseo-kpp-warn { background: #fffaeb; border: 1px solid #fedf89; color: #93370d; padding: 8px 10px; border-radius: 6px; margin: 0 0 8px; }

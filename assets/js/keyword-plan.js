@@ -22,7 +22,7 @@
 	var MAX_POLLS = 450; // 30 minutes at 4 s: the server gives up on a plan after 20.
 
 	var root, seedInput, nationwideBox, goBtn, stateBox, planBox, headingEl, noteEl, pagesEl, savedBox, savedList;
-	var current = { id: 0, timer: null, polls: 0, busy: false };
+	var current = { id: 0, timer: null, polls: 0, busy: false, misses: 0 };
 
 	function el(tag, className, text) {
 		var node = document.createElement(tag);
@@ -40,12 +40,12 @@
 		});
 	}
 
-	function post(action, data) {
+	function post(action, data, timeoutMs) {
 		return $.ajax({
 			url: cfg.ajaxUrl,
 			method: 'POST',
 			dataType: 'json',
-			timeout: 45000,
+			timeout: timeoutMs || 45000,
 			data: $.extend({ action: action, nonce: cfg.nonce }, data || {})
 		});
 	}
@@ -269,16 +269,38 @@
 		}
 	}
 
+	/**
+	 * A poll that got no answer (timeout, a sleeping or busy server). The plan keeps running on the
+	 * server, so ask again, each time a little later (up to 30 s), and say so after a few misses.
+	 */
+	function missedPoll(id) {
+		if (id !== current.id) { return; }
+		current.misses += 1;
+		if (current.misses >= 3) {
+			setState('loading', T('slow', 'The server is slow to answer. Your plan keeps running; this page keeps checking.'));
+		}
+		if (++current.polls < MAX_POLLS) {
+			current.timer = window.setTimeout(poll, Math.min(30000, POLL_MS * Math.pow(2, Math.min(current.misses, 3))));
+		} else {
+			stopPolling();
+			goBtn.disabled = false;
+			setState('error', T('gaveUp', 'The server did not answer. Your plan may still finish: open it from Your saved plans later.'));
+			loadSaved();
+		}
+	}
+
 	function poll() {
 		var id = current.id;
 		post('improveseo_keyword_plan_get', { id: id }).done(function (r) {
 			if (id !== current.id) { return; }
 			if (!r || !r.success) {
+				if (r && r.data && r.data.retry) { missedPoll(id); return; }
 				stopPolling();
 				goBtn.disabled = false;
 				showFailure(r && r.data);
 				return;
 			}
+			current.misses = 0;
 			renderPlan(r.data);
 			if (r.data.status === 'running' && ++current.polls < MAX_POLLS) {
 				current.timer = window.setTimeout(poll, POLL_MS);
@@ -288,9 +310,8 @@
 				loadSaved();
 			}
 		}).fail(function () {
-			if (id !== current.id) { return; }
 			// A dropped poll is not a failed plan: try again a little later.
-			if (++current.polls < MAX_POLLS) { current.timer = window.setTimeout(poll, POLL_MS * 2); }
+			missedPoll(id);
 		});
 	}
 
@@ -298,10 +319,42 @@
 		stopPolling();
 		current.id = id;
 		current.polls = 0;
+		current.misses = 0;
 		pagesEl.textContent = '';
 		planBox.hidden = true;
 		setState('loading', T('starting', 'Starting your plan…'));
 		poll();
+	}
+
+	/**
+	 * Starting got no clear answer: the server may have started the plan anyway (and charged for it).
+	 * Look for it in the saved plans before offering to start again, so nobody pays twice.
+	 */
+	function startUnclear(seed, startedAt) {
+		setState('loading', T('checkingStart', 'The server was slow to answer. Checking whether your plan started…'));
+		var tries = 0;
+		var look = function () {
+			post('improveseo_keyword_plan_list').done(function (r) {
+				var list = r && r.success && r.data && r.data.plans ? r.data.plans : [];
+				var want = seed.toLowerCase();
+				var found = null;
+				for (var i = 0; i < list.length; i++) {
+					var p = list[i];
+					var when = p.created_at ? Date.parse(p.created_at) : 0;
+					if (String(p.seed || '').toLowerCase() === want && (!when || when >= startedAt - 120000)) { found = p; break; }
+				}
+				if (found) { openPlan(found.id); loadSaved(); return; }
+				if (++tries < 4) { window.setTimeout(look, 15000); return; }
+				goBtn.disabled = false;
+				setState('error', T('startFailed', 'Your plan did not start. Please try again.'));
+			}).fail(function () {
+				if (++tries < 4) { window.setTimeout(look, 15000); return; }
+				goBtn.disabled = false;
+				setState('error', T('gaveUp', 'The server did not answer. Your plan may still finish: open it from Your saved plans later.'));
+				loadSaved();
+			});
+		};
+		window.setTimeout(look, 5000);
 	}
 
 	function start() {
@@ -317,16 +370,18 @@
 		stopPolling();
 		planBox.hidden = true;
 		setState('loading', T('starting', 'Starting your plan…'));
-		post('improveseo_keyword_plan_start', { seed: seed, nationwide: nationwideBox && nationwideBox.checked ? '1' : '' }).done(function (r) {
+		var startedAt = Date.now();
+		post('improveseo_keyword_plan_start', { seed: seed, nationwide: nationwideBox && nationwideBox.checked ? '1' : '' }, 75000).done(function (r) {
 			if (r && r.success && r.data && r.data.plan_id) {
 				openPlan(r.data.plan_id);
+			} else if (r && r.data && r.data.retry) {
+				startUnclear(seed, startedAt);
 			} else {
 				goBtn.disabled = false;
 				showFailure(r && r.data);
 			}
 		}).fail(function () {
-			goBtn.disabled = false;
-			setState('error', T('failed', 'The plan could not be loaded. Please try again.'));
+			startUnclear(seed, startedAt);
 		}).always(function () { current.busy = false; });
 	}
 

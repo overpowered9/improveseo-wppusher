@@ -69,7 +69,9 @@ function improveseo_keyword_plan_request( $method, $path, $body, &$error = null,
 
 	if ( is_wp_error( $response ) ) {
 		error_log( 'improveseo_keyword_plan_request: HTTP error for ' . $path . ' — ' . $response->get_error_message() );
-		$error = __( 'Could not reach the ImproveSEO server. Check this site\'s internet connection and try again.', 'improveseo' );
+		// Usually a timeout: the server may be waking up, or still answering. The browser tries again.
+		$code  = 'UNREACHABLE';
+		$error = __( 'The ImproveSEO server is slow to answer. Please wait a moment.', 'improveseo' );
 		return null;
 	}
 
@@ -81,6 +83,9 @@ function improveseo_keyword_plan_request( $method, $path, $body, &$error = null,
 		error_log( 'improveseo_keyword_plan_request: failure path=' . $path . ' | status=' . $status . ' | code=' . $code . ' | error=' . ( $msg ? $msg : 'unknown' ) );
 		if ( 401 === $status || 403 === $status ) {
 			$is_not_connected = true;
+		}
+		if ( '' === $code && ( 429 === $status || $status >= 500 || 0 === $status ) ) {
+			$code = 'SERVER_' . $status; // Passing trouble on the server: the browser tries again.
 		}
 		if ( 404 === $status ) {
 			$error = $msg ? $msg : __( 'That plan was not found.', 'improveseo' );
@@ -272,6 +277,8 @@ function improveseo_keyword_plan_send_error( $error, $is_not_connected, $code ) 
 			'not_connected' => (bool) $is_not_connected,
 			'limit_reached' => defined( 'IMPROVESEO_KEYWORD_FINDER_LIMIT_CODE' ) && IMPROVESEO_KEYWORD_FINDER_LIMIT_CODE === $code,
 			'no_credits'    => 'INSUFFICIENT_CREDITS' === $code,
+			// A slow or briefly failing server, not a refusal: worth asking again.
+			'retry'         => 'UNREACHABLE' === $code || 0 === strpos( (string) $code, 'SERVER_' ),
 		)
 	);
 }
@@ -282,6 +289,9 @@ add_action( 'wp_ajax_improveseo_keyword_plan_start', 'improveseo_ajax_keyword_pl
  */
 function improveseo_ajax_keyword_plan_start() {
 	improveseo_keyword_plan_ajax_guard();
+	if ( function_exists( 'set_time_limit' ) ) {
+		@set_time_limit( 90 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors -- some hosts forbid it; the 60 s request below still applies.
+	}
 	$seed = isset( $_POST['seed'] ) ? sanitize_text_field( wp_unslash( $_POST['seed'] ) ) : '';
 	$seed = trim( function_exists( 'mb_substr' ) ? mb_substr( $seed, 0, 200 ) : substr( $seed, 0, 200 ) );
 	if ( '' === $seed ) {
@@ -312,7 +322,8 @@ function improveseo_ajax_keyword_plan_start() {
 	$error = '';
 	$nc    = false;
 	$code  = '';
-	$data  = improveseo_keyword_plan_request( 'POST', '/api/v1/keyword-finder/site/plans', $body, $error, $nc, 30, $code );
+	// 60 s: a server that was asleep can take most of a minute to answer the first request.
+	$data  = improveseo_keyword_plan_request( 'POST', '/api/v1/keyword-finder/site/plans', $body, $error, $nc, 60, $code );
 	if ( null === $data || empty( $data['plan_id'] ) ) {
 		improveseo_keyword_plan_send_error( $error ? $error : __( 'The plan could not be started. Please try again.', 'improveseo' ), $nc, $code );
 	}
@@ -332,7 +343,7 @@ function improveseo_ajax_keyword_plan_get() {
 	$error = '';
 	$nc    = false;
 	$code  = '';
-	$data  = improveseo_keyword_plan_request( 'GET', '/api/v1/keyword-finder/site/plans/' . $id, null, $error, $nc, 20, $code );
+	$data  = improveseo_keyword_plan_request( 'GET', '/api/v1/keyword-finder/site/plans/' . $id, null, $error, $nc, 30, $code );
 	if ( null === $data ) {
 		improveseo_keyword_plan_send_error( $error, $nc, $code );
 	}
@@ -348,7 +359,7 @@ function improveseo_ajax_keyword_plan_list() {
 	$error = '';
 	$nc    = false;
 	$code  = '';
-	$data  = improveseo_keyword_plan_request( 'GET', '/api/v1/keyword-finder/site/plans', null, $error, $nc, 20, $code );
+	$data  = improveseo_keyword_plan_request( 'GET', '/api/v1/keyword-finder/site/plans', null, $error, $nc, 30, $code );
 	if ( null === $data ) {
 		improveseo_keyword_plan_send_error( $error, $nc, $code );
 	}
@@ -384,7 +395,7 @@ function improveseo_ajax_keyword_plan_delete() {
 	$error = '';
 	$nc    = false;
 	$code  = '';
-	$data  = improveseo_keyword_plan_request( 'DELETE', '/api/v1/keyword-finder/site/plans/' . $id, null, $error, $nc, 20, $code );
+	$data  = improveseo_keyword_plan_request( 'DELETE', '/api/v1/keyword-finder/site/plans/' . $id, null, $error, $nc, 30, $code );
 	if ( null === $data ) {
 		improveseo_keyword_plan_send_error( $error ? $error : __( 'The plan could not be deleted. Please try again.', 'improveseo' ), $nc, $code );
 	}
@@ -601,6 +612,10 @@ function improveseo_keyword_plan_assets() {
 				'deleteTitle'  => __( 'Delete this plan?', 'improveseo' ),
 				'deleteMessage' => __( 'The plan and its list of pages are removed from this site. Posts you already wrote stay as they are.', 'improveseo' ),
 				'deleted'      => __( 'Plan deleted.', 'improveseo' ),
+				'slow'         => __( 'The server is slow to answer. Your plan keeps running; this page keeps checking.', 'improveseo' ),
+				'gaveUp'       => __( 'The server did not answer. Your plan may still finish: open it from Your saved plans later.', 'improveseo' ),
+				'checkingStart' => __( 'The server was slow to answer. Checking whether your plan started…', 'improveseo' ),
+				'startFailed'  => __( 'Your plan did not start. Please try again.', 'improveseo' ),
 			),
 		)
 	);
@@ -636,6 +651,7 @@ function improveseo_keyword_plan_picker_assets() {
 			'bulk'          => $bulk ? '1' : '',
 			'preselectPlan' => $bulk ? $plan : 0,
 			'i18n'          => array(
+				'unknownWritten' => __( 'Could not check which keywords already have an article (the server was slow). Look before you write them again.', 'improveseo' ),
 				/* translators: 1: the service, 2: the area */
 				'planFor'        => __( 'Plan for %1$s in %2$s', 'improveseo' ),
 				/* translators: %s: the service */

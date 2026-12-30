@@ -35,8 +35,17 @@
 		});
 	}
 
+	/** One request; a timeout or a slow/failing server ("retry") is asked once more, 3 s later. */
 	function post(action, data) {
-		return $.ajax({ url: cfg.ajaxUrl, method: 'POST', dataType: 'json', timeout: 45000, data: $.extend({ action: action, nonce: cfg.nonce }, data || {}) });
+		var send = function () {
+			return $.ajax({ url: cfg.ajaxUrl, method: 'POST', dataType: 'json', timeout: 45000, data: $.extend({ action: action, nonce: cfg.nonce }, data || {}) });
+		};
+		var d = $.Deferred();
+		var again = function () { window.setTimeout(function () { send().then(d.resolve, d.reject); }, 3000); };
+		send().then(function (r) {
+			if (r && !r.success && r.data && r.data.retry) { again(); } else { d.resolve(r); }
+		}, again);
+		return d.promise();
 	}
 
 	/* ---------- data ---------- */
@@ -71,10 +80,12 @@
 		var rows = keywords.map(function (k, n) { return { pos: n, keyword: k, item: 0, articles: [] }; });
 		if (!rows.length) { return $.Deferred().resolve(rows).promise(); }
 		return post('improveseo_keyword_plan_articles', { keywords: keywords.join('\n') }).then(function (r) {
-			var lists = r && r.success && r.data ? r.data.articles || [] : [];
+			var known = !!(r && r.success && r.data);
+			var lists = known ? r.data.articles || [] : [];
 			rows.forEach(function (row, n) { row.articles = lists[n] || []; });
+			rows.unknown = !known;
 			return rows;
-		}, function () { return $.Deferred().resolve(rows).promise(); });
+		}, function () { rows.unknown = true; return $.Deferred().resolve(rows).promise(); });
 	}
 
 	/* ---------- the table ---------- */
@@ -363,6 +374,10 @@
 		function showTable(rows, isPlan) {
 			mount.hidden = false;
 			table(mount, rows, { mode: 'multi', plan: isPlan, preselect: isPlan ? 'none' : 'unwritten', onChange: writeKeywords });
+			if (rows.unknown) {
+				// The server did not answer in time: nothing can be shown as written, so say so.
+				mount.insertBefore(el('p', 'iseo-kpp-warn', T('unknownWritten', 'Could not check which keywords already have an article (the server was slow). Look before you write them again.')), mount.firstChild);
+			}
 		}
 
 		function planChosen(id) {
