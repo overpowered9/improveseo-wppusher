@@ -57,6 +57,9 @@ input.sw-save-search-results.keyword_save_result_btn:hover {
         if ( function_exists( 'improveseo_keyword_finder_enabled' ) && improveseo_keyword_finder_enabled() ) :
             $iseo_kf_area  = improveseo_keyword_finder_area();
             $iseo_kf_label = improveseo_keyword_finder_area_label( $iseo_kf_area );
+            // The Finder is hidden: the Keyword Plan below gives the same keywords, cleaned and grouped
+            // into pages (31 Dec 2026). The filter brings it back if ever needed.
+            if ( apply_filters( 'improveseo_show_keyword_finder', false ) ) :
             ?>
         <div class="improve-seo-form-box iseo-kf" id="iseo-kf">
             <div class="iseo-kf-intro">
@@ -109,6 +112,7 @@ input.sw-save-search-results.keyword_save_result_btn:hover {
                 <div class="iseo-kf-tip" hidden></div>
             </div>
         </div>
+        <?php endif; // improveseo_show_keyword_finder ?>
         <?php
         // Keyword plan (modules/keyword-plan.php, assets/js/keyword-plan.js): the pages worth writing
         // for one service, grouped and checked against page one of Google. No figures are shown.
@@ -124,14 +128,27 @@ input.sw-save-search-results.keyword_save_result_btn:hover {
                     <label for="iseo-kp-seed"><?php esc_html_e( 'Main service', 'improveseo' ); ?></label>
                     <input type="text" id="iseo-kp-seed" maxlength="200" placeholder="<?php esc_attr_e( 'e.g. roof repair', 'improveseo' ); ?>">
                 </div>
-                <?php if ( '' !== $iseo_kf_label ) : ?>
                 <div class="iseo-kf-field iseo-kf-field--where">
+                    <span class="iseo-kf-label"><?php esc_html_e( 'Where', 'improveseo' ); ?></span>
+                    <?php if ( '' !== $iseo_kf_label ) : ?>
+                    <p class="iseo-kf-area">
+                        <?php
+                        /* translators: %s: the service area, e.g. "Tampa, FL and 3 more towns" */
+                        echo esc_html( sprintf( __( 'Your service area: %s', 'improveseo' ), $iseo_kf_label ) );
+                        ?>
+                        <a href="<?php echo esc_url( admin_url( 'admin.php?page=improveseo_settings' ) . '#iseo-business-details' ); ?>"><?php esc_html_e( 'Change', 'improveseo' ); ?></a>
+                    </p>
                     <label class="iseo-kf-nationwide">
                         <input type="checkbox" id="iseo-kp-nationwide" value="1">
                         <?php esc_html_e( 'Plan nationwide instead', 'improveseo' ); ?>
                     </label>
+                    <?php else : ?>
+                    <p class="iseo-kf-area">
+                        <?php esc_html_e( 'Nationwide.', 'improveseo' ); ?>
+                        <a href="<?php echo esc_url( admin_url( 'admin.php?page=improveseo_settings' ) . '#iseo-business-details' ); ?>"><?php esc_html_e( 'Set your service area', 'improveseo' ); ?></a>
+                    </p>
+                    <?php endif; ?>
                 </div>
-                <?php endif; ?>
                 <div class="iseo-kf-field iseo-kf-field--go">
                     <button type="button" id="iseo-kp-go" class="iseo-kf-go"><?php esc_html_e( 'Make a plan', 'improveseo' ); ?></button>
                 </div>
