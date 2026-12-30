@@ -2123,7 +2123,8 @@ function improveseo_ensure_bulk_v3_columns() {
 	global $wpdb;
 	// 'ready2' adds the lease, retry-time and request-id columns (B-7) to 'ready' (attempts,
 	// last_error, v3_review), so an install that already ran the first version gets them too.
-	if ( 'ready2' === get_option( 'improveseo_bulk_v3_cols' ) ) {
+	// 'ready3' (31 Dec 2026) adds the keyword plan page and its town for a bulk row from a plan.
+	if ( 'ready3' === get_option( 'improveseo_bulk_v3_cols' ) ) {
 		return;
 	}
 	$table = $wpdb->prefix . 'improveseo_bulktasksdetails';
@@ -2149,6 +2150,8 @@ function improveseo_ensure_bulk_v3_columns() {
 		'lease_until'     => 'ADD COLUMN `lease_until` DATETIME NULL DEFAULT NULL',
 		'next_attempt_at' => 'ADD COLUMN `next_attempt_at` DATETIME NULL DEFAULT NULL',
 		'v3_request_id'   => 'ADD COLUMN `v3_request_id` VARCHAR(120) NULL DEFAULT NULL',
+		'plan_item_id'    => 'ADD COLUMN `plan_item_id` INT NULL DEFAULT NULL',
+		'plan_town'       => 'ADD COLUMN `plan_town` VARCHAR(160) NULL DEFAULT NULL',
 	);
 	foreach ( $more as $col => $sql ) {
 		if ( ! in_array( $col, $cols, true ) ) {
@@ -2159,9 +2162,53 @@ function improveseo_ensure_bulk_v3_columns() {
 		$wpdb->query( "ALTER TABLE `$table` " . implode( ', ', $adds ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- fixed query text; the only interpolation is the table name
 		$cols = $wpdb->get_col( "SHOW COLUMNS FROM `$table`" ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- fixed query text; the only interpolation is the table name
 	}
-	if ( is_array( $cols ) && ! array_diff( array( 'attempts', 'last_error', 'v3_review', 'lease_token', 'lease_until', 'next_attempt_at', 'v3_request_id' ), $cols ) ) {
-		update_option( 'improveseo_bulk_v3_cols', 'ready2', true );
+	if ( is_array( $cols ) && ! array_diff( array( 'attempts', 'last_error', 'v3_review', 'lease_token', 'lease_until', 'next_attempt_at', 'v3_request_id', 'plan_item_id', 'plan_town' ), $cols ) ) {
+		update_option( 'improveseo_bulk_v3_cols', 'ready3', true );
 	}
+}
+
+/**
+ * A bulk project from a keyword plan (assets/js/keyword-plan-picker.js): each keyword's plan page
+ * and town, from the hidden iseo_plan_rows field. Keyed by the lower-cased keyword.
+ *
+ * @return array<string, array{item:int, town:string}>
+ */
+function improveseo_bulk_plan_rows_from_post() {
+	// phpcs:ignore WordPress.Security.NonceVerification.Missing -- read inside multiPostData, which checks the bulk nonce.
+	$raw  = isset( $_POST['iseo_plan_rows'] ) ? wp_unslash( $_POST['iseo_plan_rows'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON, each value sanitized below.
+	$rows = is_string( $raw ) && '' !== $raw ? json_decode( $raw, true ) : null;
+	$out  = array();
+	foreach ( array_slice( is_array( $rows ) ? $rows : array(), 0, 500 ) as $r ) {
+		if ( ! is_array( $r ) || empty( $r['k'] ) || empty( $r['item'] ) ) {
+			continue;
+		}
+		$key = strtolower( trim( sanitize_text_field( (string) $r['k'] ) ) );
+		if ( '' !== $key ) {
+			$out[ $key ] = array(
+				'item' => absint( $r['item'] ),
+				'town' => isset( $r['town'] ) ? substr( sanitize_text_field( (string) $r['town'] ), 0, 160 ) : '',
+			);
+		}
+	}
+	return $out;
+}
+
+/**
+ * Store a bulk row's plan page and town (columns from improveseo_ensure_bulk_v3_columns()).
+ *
+ * @param int   $task_id Row id.
+ * @param array $row     {item, town}.
+ */
+function improveseo_bulk_set_plan_row( $task_id, array $row ) {
+	global $wpdb;
+	if ( 'ready3' !== get_option( 'improveseo_bulk_v3_cols' ) || ! $task_id || empty( $row['item'] ) ) {
+		return;
+	}
+	$wpdb->update(
+		$wpdb->prefix . 'improveseo_bulktasksdetails',
+		array( 'plan_item_id' => absint( $row['item'] ), 'plan_town' => '' !== $row['town'] ? $row['town'] : null ),
+		array( 'id' => absint( $task_id ) )
+	);
 }
 
 /** B-7: a claimed task's lease (minutes): longer than the longest v3 task (title + approve + article ≈ 21 min). */
@@ -2584,6 +2631,10 @@ function improveseo_bulk_v3_common( $task ) {
 	$reach  = improveseo_business_reach();
 	$towns  = improveseo_business_towns();
 	$chosen = isset( $task->bulktask_id ) ? (string) get_option( 'improveseo_bulk_v3_town_' . (int) $task->bulktask_id, '' ) : '';
+	// A keyword from a plan: the plan page's own town ("__none__": not about a location).
+	if ( ! empty( $task->plan_item_id ) && isset( $task->plan_town ) && '' !== (string) $task->plan_town ) {
+		$chosen = (string) $task->plan_town;
+	}
 	if ( 'local' !== $reach ) {
 		$town = '';
 	} elseif ( '__none__' === $chosen ) {
@@ -2609,6 +2660,8 @@ function improveseo_bulk_v3_common( $task ) {
 			'featured_service'     => improveseo_bulk_v3_service( $task ),
 			'ideal_client'         => trim( (string) get_option( 'improveseo_business_ideal_client', '' ) ),
 			'business_description' => trim( (string) get_option( 'improveseo_business_description', '' ) ),
+			// Keyword plan: the server gives the steps the page's searches, questions, type and local details.
+			'plan_item_id'         => ! empty( $task->plan_item_id ) ? absint( $task->plan_item_id ) : null,
 		),
 		function ( $v ) {
 			return '' !== $v && null !== $v && false !== $v;
@@ -2694,6 +2747,8 @@ function improveseo_bulk_v3_article( $task, $title ) {
 			// The call to action's phone, when the project chose phone or both (FD11 parity).
 			'cta_phone'     => $cta['cta_phone'],
 			'anything_else' => isset( $task->details_to_include ) ? sanitize_textarea_field( (string) $task->details_to_include ) : '',
+			// Keyword plan: the Writer gets the page's brief, and the article is linked to the page.
+			'plan_item_id'  => ! empty( $task->plan_item_id ) ? absint( $task->plan_item_id ) : null,
 		),
 		function ( $v ) {
 			return '' !== $v && null !== $v;

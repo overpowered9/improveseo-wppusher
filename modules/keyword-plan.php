@@ -60,6 +60,9 @@ function improveseo_keyword_plan_request( $method, $path, $body, &$error = null,
 		$args['headers']['Content-Type'] = 'application/json';
 		$args['body']                    = wp_json_encode( is_array( $body ) ? $body : array() );
 		$response                        = wp_remote_post( $url, $args );
+	} elseif ( 'DELETE' === $method ) {
+		$args['method'] = 'DELETE';
+		$response       = wp_remote_request( $url, $args );
 	} else {
 		$response = wp_remote_get( $url, $args );
 	}
@@ -105,6 +108,14 @@ function improveseo_keyword_plan_view_payload( array $data ) {
 	$types    = array( 'service', 'local_article', 'wider_article' );
 	$statuses = array( 'suggested', 'dismissed', 'written', 'published' );
 	$items    = array();
+	// What is already written for each page: one post lookup for the whole plan.
+	$all_articles = array();
+	foreach ( (array) ( isset( $data['items'] ) ? $data['items'] : array() ) as $item ) {
+		if ( is_array( $item ) && ! empty( $item['articles'] ) && is_array( $item['articles'] ) ) {
+			$all_articles = array_merge( $all_articles, $item['articles'] );
+		}
+	}
+	$posts = improveseo_keyword_plan_posts_for( $all_articles );
 	foreach ( (array) ( isset( $data['items'] ) ? $data['items'] : array() ) as $item ) {
 		if ( ! is_array( $item ) || empty( $item['id'] ) || empty( $item['main_keyword'] ) ) {
 			continue;
@@ -138,6 +149,7 @@ function improveseo_keyword_plan_view_payload( array $data ) {
 			// "Write this page": the Target town the wizard preselects ('' = none), or "Not about a specific location".
 			'post_town'     => isset( $item['post_town'] ) && is_string( $item['post_town'] ) ? sanitize_text_field( $item['post_town'] ) : '',
 			'post_no_town'  => ! empty( $item['post_not_about_location'] ),
+			'articles'      => improveseo_keyword_plan_articles_out( isset( $item['articles'] ) ? $item['articles'] : array(), $posts ),
 		);
 	}
 	$status = isset( $data['status'] ) && in_array( $data['status'], array( 'running', 'ready', 'failed' ), true ) ? $data['status'] : 'failed';
@@ -153,6 +165,84 @@ function improveseo_keyword_plan_view_payload( array $data ) {
 		'note'        => isset( $data['note'] ) && is_string( $data['note'] ) ? sanitize_text_field( $data['note'] ) : '',
 		'items'       => $items,
 	);
+}
+
+/**
+ * The WordPress posts behind the server's articles (bulk and single v3 posts carry
+ * _iseo_v3_generation_id): generation id => title, status, edit and view links.
+ *
+ * @param array $articles The server's articles (each with generation_id).
+ * @return array<int, array>
+ */
+function improveseo_keyword_plan_posts_for( array $articles ) {
+	$ids = array();
+	foreach ( $articles as $a ) {
+		if ( is_array( $a ) && ! empty( $a['generation_id'] ) ) {
+			$ids[] = absint( $a['generation_id'] );
+		}
+	}
+	$ids = array_slice( array_values( array_unique( array_filter( $ids ) ) ), 0, 500 );
+	if ( ! $ids ) {
+		return array();
+	}
+	$found = get_posts(
+		array(
+			'post_type'      => 'any',
+			'post_status'    => array( 'publish', 'draft', 'pending', 'future', 'private' ),
+			'posts_per_page' => count( $ids ),
+			'no_found_rows'  => true,
+			'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- one lookup per plan view, bounded by the ids.
+				array( 'key' => '_iseo_v3_generation_id', 'value' => $ids, 'compare' => 'IN' ),
+			),
+		)
+	);
+	$statuses = array(
+		'publish' => __( 'Published', 'improveseo' ),
+		'draft'   => __( 'Draft', 'improveseo' ),
+		'pending' => __( 'Pending review', 'improveseo' ),
+		'future'  => __( 'Scheduled', 'improveseo' ),
+		'private' => __( 'Private', 'improveseo' ),
+	);
+	$out = array();
+	foreach ( $found as $post ) {
+		$gen = absint( get_post_meta( $post->ID, '_iseo_v3_generation_id', true ) );
+		if ( ! $gen || isset( $out[ $gen ] ) ) {
+			continue;
+		}
+		$out[ $gen ] = array(
+			'title'  => wp_strip_all_tags( get_the_title( $post ) ),
+			'status' => isset( $statuses[ $post->post_status ] ) ? $statuses[ $post->post_status ] : $post->post_status,
+			'edit'   => current_user_can( 'edit_post', $post->ID ) ? esc_url_raw( (string) get_edit_post_link( $post->ID, 'raw' ) ) : '',
+			'view'   => 'publish' === $post->post_status ? esc_url_raw( (string) get_permalink( $post ) ) : '',
+		);
+	}
+	return $out;
+}
+
+/**
+ * The server's articles for one page or keyword, cleaned, each with its post on this site (or null:
+ * written but never saved here, or deleted).
+ *
+ * @param mixed $list  The server's articles.
+ * @param array $posts improveseo_keyword_plan_posts_for().
+ * @return array
+ */
+function improveseo_keyword_plan_articles_out( $list, array $posts ) {
+	$out = array();
+	foreach ( array_slice( (array) $list, 0, 5 ) as $a ) {
+		if ( ! is_array( $a ) || empty( $a['generation_id'] ) ) {
+			continue;
+		}
+		$gen   = absint( $a['generation_id'] );
+		$time  = isset( $a['created_at'] ) ? strtotime( (string) $a['created_at'] ) : false;
+		$out[] = array(
+			'title'    => sanitize_text_field( (string) ( isset( $a['title'] ) ? $a['title'] : '' ) ),
+			'date'     => $time ? wp_date( get_option( 'date_format' ), $time ) : '',
+			'for_page' => ! empty( $a['for_page'] ),
+			'post'     => isset( $posts[ $gen ] ) ? $posts[ $gen ] : null,
+		);
+	}
+	return $out;
 }
 
 /**
@@ -263,7 +353,7 @@ function improveseo_ajax_keyword_plan_list() {
 		improveseo_keyword_plan_send_error( $error, $nc, $code );
 	}
 	$plans = array();
-	foreach ( array_slice( $data, 0, 20 ) as $p ) {
+	foreach ( array_slice( $data, 0, 100 ) as $p ) {
 		if ( ! is_array( $p ) || empty( $p['id'] ) ) {
 			continue;
 		}
@@ -279,6 +369,58 @@ function improveseo_ajax_keyword_plan_list() {
 		);
 	}
 	wp_send_json_success( array( 'plans' => $plans ) );
+}
+
+add_action( 'wp_ajax_improveseo_keyword_plan_delete', 'improveseo_ajax_keyword_plan_delete' );
+/**
+ * AJAX: delete a saved plan. POST: nonce, id. Its posts stay; the plan is no longer listed.
+ */
+function improveseo_ajax_keyword_plan_delete() {
+	improveseo_keyword_plan_ajax_guard();
+	$id = isset( $_POST['id'] ) ? absint( wp_unslash( $_POST['id'] ) ) : 0;
+	if ( ! $id ) {
+		wp_send_json_error( array( 'message' => __( 'That plan was not found.', 'improveseo' ) ), 400 );
+	}
+	$error = '';
+	$nc    = false;
+	$code  = '';
+	$data  = improveseo_keyword_plan_request( 'DELETE', '/api/v1/keyword-finder/site/plans/' . $id, null, $error, $nc, 20, $code );
+	if ( null === $data ) {
+		improveseo_keyword_plan_send_error( $error ? $error : __( 'The plan could not be deleted. Please try again.', 'improveseo' ), $nc, $code );
+	}
+	wp_send_json_success( array( 'deleted' => $id ) );
+}
+
+add_action( 'wp_ajax_improveseo_keyword_plan_articles', 'improveseo_ajax_keyword_plan_articles' );
+/**
+ * AJAX: what is already written for these keywords (a saved keyword list in the bulk wizard).
+ * POST: nonce, keywords (one per line). Answers articles[] in the same order.
+ */
+function improveseo_ajax_keyword_plan_articles() {
+	improveseo_keyword_plan_ajax_guard();
+	$raw      = isset( $_POST['keywords'] ) ? sanitize_textarea_field( wp_unslash( $_POST['keywords'] ) ) : '';
+	$keywords = array_slice( array_values( array_filter( array_map( 'trim', explode( "\n", $raw ) ), 'strlen' ) ), 0, 500 );
+	if ( ! $keywords ) {
+		wp_send_json_success( array( 'articles' => array() ) );
+	}
+	$error = '';
+	$nc    = false;
+	$code  = '';
+	$data  = improveseo_keyword_plan_request( 'POST', '/api/v1/keyword-finder/site/plans/articles', array( 'keywords' => $keywords ), $error, $nc, 20, $code );
+	if ( null === $data ) {
+		improveseo_keyword_plan_send_error( $error, $nc, $code );
+	}
+	$lists = isset( $data['articles'] ) && is_array( $data['articles'] ) ? $data['articles'] : array();
+	$all   = array();
+	foreach ( $lists as $l ) {
+		$all = array_merge( $all, (array) $l );
+	}
+	$posts = improveseo_keyword_plan_posts_for( $all );
+	$out   = array();
+	foreach ( $keywords as $i => $k ) {
+		$out[] = improveseo_keyword_plan_articles_out( isset( $lists[ $i ] ) ? $lists[ $i ] : array(), $posts );
+	}
+	wp_send_json_success( array( 'articles' => $out ) );
 }
 
 add_action( 'wp_ajax_improveseo_keyword_plan_item_status', 'improveseo_ajax_keyword_plan_item_status' );
@@ -401,6 +543,7 @@ function improveseo_keyword_plan_assets() {
 		return;
 	}
 	wp_enqueue_style( 'improveseo-keyword-plan', IMPROVESEO_DIR . '/assets/css/keyword-plan.css', array(), improveseo_asset_ver( 'assets/css/keyword-plan.css' ) );
+	wp_enqueue_style( 'improveseo-keyword-plan-picker', IMPROVESEO_DIR . '/assets/css/keyword-plan-picker.css', array(), improveseo_asset_ver( 'assets/css/keyword-plan-picker.css' ) );
 	wp_enqueue_script( 'improveseo-keyword-plan', IMPROVESEO_DIR . '/assets/js/keyword-plan.js', array( 'jquery' ), improveseo_asset_ver( 'assets/js/keyword-plan.js' ), true );
 	wp_localize_script(
 		'improveseo-keyword-plan',
@@ -409,6 +552,7 @@ function improveseo_keyword_plan_assets() {
 			'ajaxUrl'      => admin_url( 'admin-ajax.php' ),
 			'nonce'        => wp_create_nonce( 'improveseo_ajax' ),
 			'writePostUrl' => esc_url_raw( admin_url( 'admin.php?page=improveseo_posting&action=create_post_single' ) ),
+			'bulkUrl'      => esc_url_raw( admin_url( 'admin.php?page=improveseo_posting&action=create_post_bulk' ) ),
 			'pollMs'       => 4000,
 			'i18n'         => array(
 				'seedRequired' => __( 'Please enter your main service to plan for.', 'improveseo' ),
@@ -446,6 +590,92 @@ function improveseo_keyword_plan_assets() {
 				'failedShort'  => __( 'Not finished', 'improveseo' ),
 				/* translators: 1: pages, 2: written, 3: published */
 				'planCounts'   => __( '%1$d pages · %2$d written · %3$d published', 'improveseo' ),
+				'alreadyWritten' => __( 'Already written for this keyword', 'improveseo' ),
+				'notOnSite'    => __( 'not saved as a post on this site', 'improveseo' ),
+				'edit'         => __( 'Edit', 'improveseo' ),
+				'writeBulk'    => __( 'Write several pages in bulk', 'improveseo' ),
+				'againTitle'   => __( 'This keyword already has an article', 'improveseo' ),
+				'againMessage' => __( 'Writing it again makes a second post for the same search, and the two can compete in Google. Write it anyway?', 'improveseo' ),
+				'againYes'     => __( 'Write it anyway', 'improveseo' ),
+				'delete'       => __( 'Delete', 'improveseo' ),
+				'deleteTitle'  => __( 'Delete this plan?', 'improveseo' ),
+				'deleteMessage' => __( 'The plan and its list of pages are removed from this site. Posts you already wrote stay as they are.', 'improveseo' ),
+				'deleted'      => __( 'Plan deleted.', 'improveseo' ),
+			),
+		)
+	);
+}
+
+add_action( 'admin_enqueue_scripts', 'improveseo_keyword_plan_picker_assets', 22 );
+/**
+ * The plan picker on the post wizards (assets/js/keyword-plan-picker.js): "Pick from a keyword plan"
+ * on the single wizard, plans and a sortable checkbox table in the bulk wizard.
+ */
+function improveseo_keyword_plan_picker_assets() {
+	// phpcs:disable WordPress.Security.NonceVerification.Recommended -- reading the current admin screen, not acting on input.
+	if ( ! isset( $_GET['page'] ) || 'improveseo_posting' !== sanitize_key( wp_unslash( $_GET['page'] ) ) || ! function_exists( 'improveseo_keyword_finder_enabled' ) || ! improveseo_keyword_finder_enabled() ) {
+		return;
+	}
+	$action = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : '';
+	$plan   = isset( $_GET['kw_plan'] ) ? absint( wp_unslash( $_GET['kw_plan'] ) ) : 0;
+	// phpcs:enable WordPress.Security.NonceVerification.Recommended
+	$single = 'create_post_single' === $action;
+	$bulk   = 'create_post_bulk' === $action;
+	if ( ! $single && ! $bulk ) {
+		return;
+	}
+	wp_enqueue_style( 'improveseo-keyword-plan-picker', IMPROVESEO_DIR . '/assets/css/keyword-plan-picker.css', array(), improveseo_asset_ver( 'assets/css/keyword-plan-picker.css' ) );
+	wp_enqueue_script( 'improveseo-keyword-plan-picker', IMPROVESEO_DIR . '/assets/js/keyword-plan-picker.js', array( 'jquery' ), improveseo_asset_ver( 'assets/js/keyword-plan-picker.js' ), true );
+	wp_localize_script(
+		'improveseo-keyword-plan-picker',
+		'improveseoPlanPicker',
+		array(
+			'ajaxUrl'       => admin_url( 'admin-ajax.php' ),
+			'nonce'         => wp_create_nonce( 'improveseo_ajax' ),
+			'single'        => $single ? '1' : '',
+			'bulk'          => $bulk ? '1' : '',
+			'preselectPlan' => $bulk ? $plan : 0,
+			'i18n'          => array(
+				/* translators: 1: the service, 2: the area */
+				'planFor'        => __( 'Plan for %1$s in %2$s', 'improveseo' ),
+				/* translators: %s: the service */
+				'planForNation'  => __( 'Plan for %s', 'improveseo' ),
+				'pickFromPlan'   => __( 'Pick from a keyword plan', 'improveseo' ),
+				'pickTitle'      => __( 'Pick a keyword from a plan', 'improveseo' ),
+				'choosePlan'     => __( 'Keyword plan', 'improveseo' ),
+				'useKeyword'     => __( 'Use this keyword', 'improveseo' ),
+				'cancel'         => __( 'Cancel', 'improveseo' ),
+				'loading'        => __( 'Loading…', 'improveseo' ),
+				'failed'         => __( 'The plan could not be loaded. Please try again.', 'improveseo' ),
+				'noPlans'        => __( 'You have no finished keyword plans yet. Make one on the Keyword Generator page.', 'improveseo' ),
+				'emptyPlan'      => __( 'This plan has no pages to write.', 'improveseo' ),
+				'plansGroup'     => __( 'Keyword plans', 'improveseo' ),
+				'sortBy'         => __( 'Sort by', 'improveseo' ),
+				'sortPlan'       => __( 'Plan order (best first)', 'improveseo' ),
+				'sortList'       => __( 'List order', 'improveseo' ),
+				'sortStart'      => __( 'Start here first', 'improveseo' ),
+				'sortUnwritten'  => __( 'Not written first', 'improveseo' ),
+				'sortService'    => __( 'Service pages first', 'improveseo' ),
+				'sortAz'         => __( 'A to Z', 'improveseo' ),
+				'selectFirst'    => __( 'Select the first', 'improveseo' ),
+				'selectFirstGo'  => __( 'not yet written', 'improveseo' ),
+				'selectAll'      => __( 'All not written', 'improveseo' ),
+				'clear'          => __( 'Clear', 'improveseo' ),
+				/* translators: %d: number of keywords */
+				'selectedCount'  => __( '%d selected', 'improveseo' ),
+				'multiHint'      => __( 'Tick the keywords to write. Shift+click ticks a range. Posts are written in the order shown.', 'improveseo' ),
+				/* translators: %d: place in the Start here list */
+				'startBadge'     => __( 'Start here #%d', 'improveseo' ),
+				'writtenOne'     => __( 'Already written:', 'improveseo' ),
+				/* translators: %d: number of articles */
+				'writtenMany'    => __( '%d articles already written. Latest:', 'improveseo' ),
+				'notOnSite'      => __( 'not saved as a post on this site', 'improveseo' ),
+				'edit'           => __( 'Edit', 'improveseo' ),
+				'view'           => __( 'View', 'improveseo' ),
+				'againTitle'     => __( 'This keyword already has an article', 'improveseo' ),
+				'againMessage'   => __( 'Writing it again makes a second post for the same search, and the two can compete in Google. Write it anyway?', 'improveseo' ),
+				'againYes'       => __( 'Write it anyway', 'improveseo' ),
+				'bulkTownHint'   => __( 'Pages from a keyword plan use their own town; this choice applies to the rest.', 'improveseo' ),
 			),
 		)
 	);

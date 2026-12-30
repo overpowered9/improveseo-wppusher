@@ -1,0 +1,37 @@
+/* Keyword plan picker (assets/js/keyword-plan-picker.js): single-post dialog and the bulk table. */
+.iseo-kpp-open { margin-top: 6px !important; }
+.iseo-kpp-overlay { position: fixed; inset: 0; z-index: 100100; background: rgba(15, 23, 42, .55); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.iseo-kpp-dialog { background: #fff; border-radius: 10px; width: min(760px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(0, 0, 0, .25); }
+.iseo-kpp-title { font-size: 18px; margin: 0; padding: 18px 20px 8px; }
+.iseo-kpp-dialog-body { padding: 0 20px; overflow: auto; flex: 1 1 auto; }
+.iseo-kpp-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid #e5e7eb; }
+.iseo-kpp-plan-row { margin: 6px 0 10px; }
+.iseo-kpp-plan-select { max-width: 100%; }
+.iseo-kpp-state { color: #4b5563; margin: 8px 0; }
+.iseo-kpp-bulk { margin: 0 0 10px; padding: 10px 12px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fafafa; }
+.iseo-kpp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 6px; }
+.iseo-kpp-first-n { width: 64px; }
+.iseo-kpp-count { margin-left: auto; font-weight: 600; }
+.iseo-kpp-hint { font-size: 12px; color: #6b7280; margin: 0 0 6px; }
+.iseo-kpp-rows { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow: auto; border-top: 1px solid #e5e7eb; }
+.iseo-kpp-row { border-bottom: 1px solid #e5e7eb; background: #fff; }
+.iseo-kpp-row.is-selected { background: #eff6ff; }
+/* Already written: amber, so it reads as "careful" next to the plain rows. */
+.iseo-kpp-row.is-written { background: #fff7e6; }
+.iseo-kpp-row.is-written.is-selected { background: #fde9bf; }
+.iseo-kpp-label { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; cursor: pointer; margin: 0; }
+.iseo-kpp-input { margin-top: 3px !important; }
+.iseo-kpp-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.iseo-kpp-top { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.iseo-kpp-keyword { font-weight: 600; }
+.iseo-kpp-chip { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: #eef2f7; color: #334155; }
+.iseo-kpp-chip--service { background: #e0f2fe; color: #075985; }
+.iseo-kpp-chip--start { background: #dcfce7; color: #166534; }
+.iseo-kpp-demand { font-size: 12px; color: #6b7280; }
+.iseo-kpp-written { font-size: 12px; color: #92400e; }
+.iseo-kpp-written-title { font-weight: 600; }
+.iseo-kpp-town-hint { display: block; font-size: 12px; color: #6b7280; padding-left: 20px; margin-top: 4px; }
+/* Plan cards (Keyword Generator page): what is already written for a page. */
+.iseo-kp-card.has-articles { border-color: #f5c46b; }
+.iseo-kp-articles { background: #fff7e6; border-radius: 6px; padding: 8px 10px; }
+.iseo-kp-articles .iseo-kp-list a { margin-left: 4px; }

@@ -2444,6 +2444,13 @@ function multiPostData()
 
 
 
+		// Keywords from a keyword plan: their pages and towns. The columns are added before the
+		// transaction (ALTER TABLE would commit it).
+		$iseo_plan_rows = function_exists( 'improveseo_bulk_plan_rows_from_post' ) ? improveseo_bulk_plan_rows_from_post() : array();
+		if ( $iseo_plan_rows && function_exists( 'improveseo_ensure_bulk_v3_columns' ) ) {
+			improveseo_ensure_bulk_v3_columns();
+		}
+
 		// Start transaction to ensure data integrity
 		my_plugin_log('multiPostData: Starting transaction for project creation | Project: ' . $_POST['project_name']);
 		$wpdb->query('START TRANSACTION'); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared,PluginCheck.Security.DirectDB.UnescapedDBParameter -- transaction control statement; it takes no parameters
@@ -2781,6 +2788,10 @@ function multiPostData()
 						throw new Exception('Failed to insert child task #' . ($tasks_inserted + 1) . ' for keyword: ' . substr($value, 0, 50) . ' | Error: ' . $wpdb->last_error);
 					}
 					
+					$iseo_plan_key = strtolower( trim( sanitize_text_field( (string) $value ) ) );
+					if ( isset( $iseo_plan_rows[ $iseo_plan_key ] ) && function_exists( 'improveseo_bulk_set_plan_row' ) ) {
+						improveseo_bulk_set_plan_row( (int) $wpdb->insert_id, $iseo_plan_rows[ $iseo_plan_key ] );
+					}
 					$tasks_inserted++;
 					my_plugin_log('multiPostData: Inserted child task ' . $tasks_inserted . '/' . count($keyword_lists) . ' | Task ID: ' . $wpdb->insert_id . ' | Keyword: ' . substr($value, 0, 50));
 

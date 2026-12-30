@@ -100,6 +100,45 @@
 		return box;
 	}
 
+	/** What is already written for this page or its keyword: the post, its status, Edit and View. */
+	function articlesBlock(articles) {
+		if (!articles || !articles.length) { return null; }
+		var box = el('div', 'iseo-kp-block iseo-kp-articles');
+		box.appendChild(el('p', 'iseo-kp-block-title', T('alreadyWritten', 'Already written for this keyword')));
+		var ul = el('ul', 'iseo-kp-list');
+		articles.forEach(function (a) {
+			var li = el('li', '');
+			var p = a.post;
+			li.appendChild(el('strong', '', p ? p.title : a.title));
+			var meta = p ? p.status : T('notOnSite', 'not saved as a post on this site');
+			if (a.date) { meta += ' \u00b7 ' + a.date; }
+			li.appendChild(document.createTextNode(' (' + meta + ')'));
+			[[p && p.edit, T('edit', 'Edit')], [p && p.view, T('view', 'View')]].forEach(function (l) {
+				if (!l[0]) { return; }
+				var link = el('a', '', l[1]);
+				link.href = l[0];
+				link.target = '_blank';
+				link.rel = 'noopener';
+				li.appendChild(link);
+			});
+			ul.appendChild(li);
+		});
+		box.appendChild(ul);
+		return box;
+	}
+
+	/** A keyword that already has an article: ask before writing a second post for the same search. */
+	function confirmAgain(e, item) {
+		if (!item.articles || !item.articles.length || !window.iseoModal || typeof window.iseoModal.confirm !== 'function') { return; }
+		e.preventDefault();
+		var href = e.currentTarget.href;
+		window.iseoModal.confirm({
+			title: T('againTitle', 'This keyword already has an article'),
+			message: T('againMessage', 'Writing it again makes a second post for the same search, and the two can compete in Google. Write it anyway?'),
+			primary: { label: T('againYes', 'Write it anyway') }
+		}).then(function (ok) { if (ok) { window.location.href = href; } });
+	}
+
 	function setItemStatus(item, status, card) {
 		card.classList.add('is-busy');
 		post('improveseo_keyword_plan_item_status', { item: item.id, status: status }).done(function (r) {
@@ -118,7 +157,8 @@
 	}
 
 	function renderCard(item) {
-		var card = el('div', 'iseo-kp-card iseo-kp-card--' + item.page_type + (item.status === 'dismissed' ? ' is-dismissed' : ''));
+		var hasArticles = !!(item.articles && item.articles.length);
+		var card = el('div', 'iseo-kp-card iseo-kp-card--' + item.page_type + (item.status === 'dismissed' ? ' is-dismissed' : '') + (hasArticles ? ' has-articles' : ''));
 		card.id = 'iseo-kp-item-' + item.id;
 		var head = el('div', 'iseo-kp-card-head');
 		head.appendChild(el('span', 'iseo-kp-type', item.page_label));
@@ -126,7 +166,7 @@
 		if (item.demand_label) { head.appendChild(el('span', 'iseo-kp-demand', item.demand_label)); }
 		if (item.status === 'published') {
 			head.appendChild(el('span', 'iseo-kp-badge iseo-kp-badge--published', T('published', 'Published')));
-		} else if (item.written) {
+		} else if (item.written || hasArticles) {
 			head.appendChild(el('span', 'iseo-kp-badge iseo-kp-badge--written', T('written', 'Written')));
 		} else if (item.status === 'dismissed') {
 			head.appendChild(el('span', 'iseo-kp-badge', T('dismissed', 'Dismissed')));
@@ -151,6 +191,8 @@
 			var gbp = list(T('mapFirms', 'Google Maps shows these firms for this search:'), firms, 'iseo-kp-gbp');
 			if (gbp) { card.appendChild(gbp); }
 		}
+		var written = articlesBlock(item.articles);
+		if (written) { card.appendChild(written); }
 
 		var actions = el('div', 'iseo-kp-actions');
 		if (item.published_url) {
@@ -161,8 +203,9 @@
 			actions.appendChild(view);
 		}
 		if (item.can_write) {
-			var write = el('a', 'iseo-kp-write', item.written ? T('writeAgain', 'Write again') : T('writePage', 'Write this page'));
+			var write = el('a', 'iseo-kp-write', item.written || hasArticles ? T('writeAgain', 'Write again') : T('writePage', 'Write this page'));
 			write.href = writeUrl(item);
+			write.addEventListener('click', function (e) { confirmAgain(e, item); });
 			actions.appendChild(write);
 		}
 		if (item.status === 'suggested' || item.status === 'dismissed') {
@@ -202,6 +245,12 @@
 			? sprintf(T('planFor', 'Plan for %1$s in %2$s'), plan.seed, plan.area_label)
 			: sprintf(T('planForNation', 'Plan for %s'), plan.seed);
 		pagesEl.textContent = '';
+		// Several pages at once: the bulk wizard opens with this plan's pages to tick.
+		if (plan.status === 'ready' && cfg.bulkUrl && (plan.items || []).length > 1) {
+			var bulk = el('a', 'iseo-kp-bulk-link button', T('writeBulk', 'Write several pages in bulk'));
+			bulk.href = cfg.bulkUrl + '&kw_plan=' + plan.id;
+			pagesEl.appendChild(bulk);
+		}
 		var start = renderStartHere(plan);
 		if (start) { pagesEl.appendChild(start); }
 		(plan.items || []).forEach(function (item) { pagesEl.appendChild(renderCard(item)); });
@@ -281,6 +330,31 @@
 		}).always(function () { current.busy = false; });
 	}
 
+	/** Delete a saved plan after asking; its posts stay. */
+	function deletePlan(p, li) {
+		var ask = window.iseoModal && typeof window.iseoModal.destructive === 'function'
+			? window.iseoModal.destructive({ title: T('deleteTitle', 'Delete this plan?'), message: T('deleteMessage', 'Posts you already wrote stay as they are.') })
+			: $.Deferred().resolve(window.confirm(T('deleteTitle', 'Delete this plan?'))).promise();
+		$.when(ask).then(function (ok) {
+			if (!ok) { return; }
+			li.classList.add('is-busy');
+			post('improveseo_keyword_plan_delete', { id: p.id }).done(function (r) {
+				if (r && r.success) {
+					if (current.id === p.id) { stopPolling(); current.id = 0; planBox.hidden = true; pagesEl.textContent = ''; }
+					if (li.parentNode) { li.parentNode.removeChild(li); }
+					if (window.iseoToast && typeof window.iseoToast.success === 'function') { window.iseoToast.success(T('deleted', 'Plan deleted.'), ''); }
+					if (!savedList.querySelector('.iseo-kp-saved-item')) { loadSaved(); }
+				} else {
+					li.classList.remove('is-busy');
+					showFailure(r && r.data);
+				}
+			}).fail(function () {
+				li.classList.remove('is-busy');
+				setState('error', T('failed', 'The plan could not be loaded. Please try again.'));
+			});
+		});
+	}
+
 	function loadSaved() {
 		post('improveseo_keyword_plan_list').done(function (r) {
 			savedList.textContent = '';
@@ -308,7 +382,13 @@
 					});
 					li.appendChild(open);
 				}
-				ul.appendChild(li);
+				if (p.status !== 'running') {
+						var del = el('button', 'iseo-kp-delete', T('delete', 'Delete'));
+						del.type = 'button';
+						del.addEventListener('click', function () { deletePlan(p, li); });
+						li.appendChild(del);
+					}
+					ul.appendChild(li);
 			});
 			savedList.appendChild(ul);
 		});
