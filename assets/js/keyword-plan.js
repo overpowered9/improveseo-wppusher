@@ -76,6 +76,20 @@
 		}
 	}
 
+	/** The plan is empty because Business details describe another business: say so in a popup. */
+	function mismatchPopup(plan) {
+		if (current.mismatchShown === plan.id || !window.iseoModal || typeof window.iseoModal.confirm !== 'function') { return; }
+		current.mismatchShown = plan.id;
+		window.iseoModal.confirm({
+			title: T('mismatchTitle', 'Your Business details do not match this service'),
+			message: plan.error,
+			primary: { label: T('openSettings', 'Open Business details') },
+			secondary: { label: T('close', 'Close') }
+		}).then(function (go) {
+			if (go && cfg.settingsUrl) { window.location.href = cfg.settingsUrl; }
+		});
+	}
+
 	function stopPolling() {
 		if (current.timer) { window.clearTimeout(current.timer); }
 		current.timer = null;
@@ -261,6 +275,7 @@
 		} else if (plan.status === 'failed') {
 			noteEl.hidden = true;
 			setState('error', plan.error || T('failed', 'The plan could not be loaded. Please try again.'));
+			if (plan.error_code === 'BUSINESS_MISMATCH') { mismatchPopup(plan); }
 		} else {
 			// A finished plan may say how it was found (few people search the service in those words).
 			noteEl.hidden = !plan.note;

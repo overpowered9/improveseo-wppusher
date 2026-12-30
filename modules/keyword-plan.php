@@ -166,6 +166,7 @@ function improveseo_keyword_plan_view_payload( array $data ) {
 		'seed'        => sanitize_text_field( (string) ( isset( $data['seed'] ) ? $data['seed'] : '' ) ),
 		'area_label'  => sanitize_text_field( (string) ( isset( $data['area_label'] ) ? $data['area_label'] : '' ) ),
 		'error'       => isset( $data['error'] ) && is_string( $data['error'] ) ? sanitize_text_field( $data['error'] ) : '',
+		'error_code'  => isset( $data['error_code'] ) && 'BUSINESS_MISMATCH' === $data['error_code'] ? 'BUSINESS_MISMATCH' : '',
 		// How the plan was found, in plain words (the search was widened, or data is thin). Optional.
 		'note'        => isset( $data['note'] ) && is_string( $data['note'] ) ? sanitize_text_field( $data['note'] ) : '',
 		'items'       => $items,
@@ -564,6 +565,7 @@ function improveseo_keyword_plan_assets() {
 			'nonce'        => wp_create_nonce( 'improveseo_ajax' ),
 			'writePostUrl' => esc_url_raw( admin_url( 'admin.php?page=improveseo_posting&action=create_post_single' ) ),
 			'bulkUrl'      => esc_url_raw( admin_url( 'admin.php?page=improveseo_posting&action=create_post_bulk' ) ),
+			'settingsUrl'  => admin_url( 'admin.php?page=improveseo_settings' ) . '#iseo-business-details',
 			'pollMs'       => 4000,
 			'i18n'         => array(
 				'seedRequired' => __( 'Please enter your main service to plan for.', 'improveseo' ),
@@ -612,6 +614,9 @@ function improveseo_keyword_plan_assets() {
 				'deleteTitle'  => __( 'Delete this plan?', 'improveseo' ),
 				'deleteMessage' => __( 'The plan and its list of pages are removed from this site. Posts you already wrote stay as they are.', 'improveseo' ),
 				'deleted'      => __( 'Plan deleted.', 'improveseo' ),
+				'mismatchTitle' => __( 'Your Business details do not match this service', 'improveseo' ),
+				'openSettings' => __( 'Open Business details', 'improveseo' ),
+				'close'        => __( 'Close', 'improveseo' ),
 				'slow'         => __( 'The server is slow to answer. Your plan keeps running; this page keeps checking.', 'improveseo' ),
 				'gaveUp'       => __( 'The server did not answer. Your plan may still finish: open it from Your saved plans later.', 'improveseo' ),
 				'checkingStart' => __( 'The server was slow to answer. Checking whether your plan started…', 'improveseo' ),
